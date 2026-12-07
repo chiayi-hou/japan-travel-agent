@@ -4,9 +4,23 @@ const el=(tag,cls='',text)=>{const x=document.createElement(tag);if(cls)x.classN
 const button=(text,fn,cls='quiet')=>{const x=el('button',cls,text);x.type='button';x.addEventListener('click',fn);return x;};
 const clone=x=>JSON.parse(JSON.stringify(x));
 const key='japan-travel-workspace-v1';
-function defaults(){return {trip_name:'My Japan trip',origin:'',destination:'',travel_window:'',travelers:'',priority_mode:'rank',priorities:['Travel cost','Weather','Crowd levels','Transportation convenience','Local events'].map((name,i)=>({name,rank:i+1,score:[100,80,70,60,40][i]})),must_follow:'',nice_to_have:'',confirmed_bookings:'',existing_plans:''};}
+function defaults(){
+    return {
+        trip_name: 'My Japan trip',
+        origin: '',
+        destination: '',
+        travel_window: '',
+        travelers: '',
+        priority_mode: 'rank',
+        priorities: [],
+        must_follow: '',
+        nice_to_have: '',
+        confirmed_bookings: '',
+        existing_plans: ''
+    };
+}
 function fresh(){return {trip:defaults(),sessionId:null,ready:false,messages:[],blocks:[],analysisContext:null,activity:[],calendar:newCal(),coverage:[],options:[],optionHistory:[],records:{flights:[],hotels:[]},reqNo:0};}
-let state=fresh();try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.trip?.priorities&&Array.isArray(saved.messages)&&Array.isArray(saved.blocks)&&Array.isArray(saved.activity)){state=saved;}}catch{}
+let state=fresh();try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.trip&&Array.isArray(saved.messages)&&Array.isArray(saved.blocks)&&Array.isArray(saved.activity)){state=saved;}}catch{}
 let busy=false;
 function migrateState(){if(!Array.isArray(state.coverage))state.coverage=[];if(!Array.isArray(state.options))state.options=[];if(!Array.isArray(state.optionHistory))state.optionHistory=[];if(!state.records||!Array.isArray(state.records.flights))state.records={flights:[],hotels:[]};if(!Number.isFinite(state.reqNo))state.reqNo=0;if(!state.calendar||!Array.isArray(state.calendar.items)){state.calendar=newCal();}if(!state.calendar.weather)state.calendar.weather={};
   const old=state.dayLayer;delete state.dayLayer;if(old&&typeof old==='object')for(const d of Object.values(old)){if(hasWeather(d))setWeather(d);if(d.status==='holiday')upsertDay(d,'Public holidays');}
@@ -14,20 +28,275 @@ function migrateState(){if(!Array.isArray(state.coverage))state.coverage=[];if(!
 // Do not persist raw Google search responses or tool logs containing grounded results in localStorage.
 function persist(){try{const clean=clone(state);clean.messages=clean.messages.map(({grounding,...m})=>grounding?.length?{...m,groundingUnavailable:true}:m);clean.activity=[];localStorage.setItem(key,JSON.stringify(clean));}catch{toast('Browser storage unavailable; changes remain in this tab.');}}
 let toastTimer;function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{$('toast').hidden=true;},3000);}
-const meta=[['priorities','Priorities','≡','Rank or score what matters to you.'],['must_follow','Must Follow','◇','Non-negotiable dates, events, budget limits or other requirements.'],['nice_to_have','Nice to Have','♡','Preferences you can compromise on for a better option.'],['confirmed_bookings','Confirmed Bookings','▣','Flights, hotels or activities already booked. Avoid private confirmation numbers.'],['existing_plans','Existing Plans','▤','Places to visit and tentative plans you already have.']];
+const meta = [
+    [
+        'must_follow',
+        'Must Follow',
+        '◇',
+        'Non-negotiable dates, events, budget limits, or other requirements.'
+    ],
+    [
+        'nice_to_have',
+        'Nice to Have',
+        '♡',
+        'Flexible preferences and trade-offs you are willing to make.'
+    ],
+    [
+        'confirmed_bookings',
+        'Confirmed Bookings',
+        '▣',
+        'Flights, hotels or activities already booked. Avoid private confirmation numbers.'
+    ],
+    [
+        'existing_plans',
+        'Existing Plans',
+        '▤',
+        'Places to visit and tentative plans you already have.'
+    ]
+];
 const labels={trip_name:'Trip name',origin:'Departure city / airport',destination:'Destination(s)',travel_window:'Travel dates / flexible window',travelers:'Travelers',...Object.fromEntries(meta.map(x=>[x[0],x[1]]))};
 function countLines(s){return String(s||'').split('\n').filter(x=>x.trim()).length;}
-function renderTrip(){updateWorkspaceStatus();const t=state.trip;$('tripName').textContent=t.trip_name||'My Japan trip';$('tripSubtitle').textContent=[t.destination,t.travel_window].filter(Boolean).join(' · ')||'Add dates and destinations';$('contextMenu').replaceChildren();meta.forEach(([k,name,icon])=>{const b=el('button','menu-item');b.append(el('span','menu-icon',icon));const txt=el('span');txt.append(el('strong','',name),el('small','',k==='priorities'?`${t.priorities.length} factors · ${t.priority_mode==='rank'?'Ranking':'Scoring'}`:`${countLines(t[k])} ${countLines(t[k])===1?'item':'items'}`));b.append(txt,el('span','muted','›'));b.onclick=()=>openEditor(k);$('contextMenu').append(b);});}
-function setPage(which){$('workspacePage').hidden=which!=='workspace';$('activityPage').hidden=which!=='activity';$('workspaceTab').classList.toggle('active',which==='workspace');$('activityTab').classList.toggle('active',which==='activity');if(which==='activity')renderActivity();}
+function renderTrip(){
+    updateWorkspaceStatus();
+
+    const t = state.trip;
+
+    $('tripName').textContent =
+        t.trip_name || 'My Japan trip';
+
+    $('tripSubtitle').textContent =
+        [t.destination, t.travel_window]
+            .filter(Boolean)
+            .join(' · ') || 'Add dates and destinations';
+
+    $('contextMenu').replaceChildren();
+
+    meta.forEach(([k, name, icon]) => {
+        const b = el('button', 'menu-item');
+
+        b.append(el('span', 'menu-icon', icon));
+
+        const txt = el('span');
+        const count = countLines(t[k]);
+
+        txt.append(
+            el('strong', '', name),
+            el('small', '',
+                `${count} ${count === 1 ? 'item' : 'items'}`
+            )
+        );
+
+        b.append(txt, el('span', 'muted', '›'));
+        b.onclick = () => openEditor(k);
+
+        $('contextMenu').append(b);
+    });
+}function setPage(which){$('workspacePage').hidden=which!=='workspace';$('activityPage').hidden=which!=='activity';$('workspaceTab').classList.toggle('active',which==='workspace');$('activityTab').classList.toggle('active',which==='activity');if(which==='activity')renderActivity();}
 $('workspaceTab').onclick=()=>setPage('workspace');$('activityTab').onclick=()=>setPage('activity');
 function field(label,value,change,{multiline=false,placeholder='',max=6000}={}){const l=el('label','field');l.append(el('span','',label));const input=el(multiline?'textarea':'input');input.value=value||'';input.placeholder=placeholder;input.maxLength=max;input.oninput=()=>change(input.value);l.append(input);return l;}
 function tripFields(draft){const box=el('div');[['trip_name','My Japan trip',120],['origin','e.g. New York (JFK)',200],['destination','e.g. Tokyo and Kyoto',200],['travel_window','e.g. April or May 2027, 7–10 days',300],['travelers','e.g. 2 adults',200]].forEach(([k,p,max])=>box.append(field(labels[k],draft[k],v=>draft[k]=v,{placeholder:p,max})));return box;}
-function priorityEditor(draft){const wrap=el('div');function draw(){wrap.replaceChildren();const seg=el('div','seg');['rank','score'].forEach(mode=>seg.append(button(mode==='rank'?'Rank priorities':'Score importance',()=>{draft.priority_mode=mode;draw();},draft.priority_mode===mode?'active':'')));wrap.append(seg,el('p','muted',draft.priority_mode==='rank'?'Rank 1 is most important. Equal ranks are allowed.':'0 = not important; 100 = extremely important. Scores need not sum to 100.'));draft.priorities.forEach((p,i)=>{const row=el('div','priority-row');row.append(el('span','',p.name));if(draft.priority_mode==='rank'){const sel=el('select');sel.setAttribute('aria-label',`Rank ${p.name}`);for(let r=1;r<=Math.max(5,draft.priorities.length,p.rank);r++){const opt=el('option','',`Rank ${r}`);opt.value=r;sel.append(opt);}sel.value=p.rank;sel.onchange=()=>p.rank=Number(sel.value);row.append(sel);}else{const control=el('div','score-control'),range=el('input'),num=el('input');range.type='range';range.min=0;range.max=100;range.value=p.score;num.type='number';num.min=0;num.max=100;num.value=p.score;range.setAttribute('aria-label',`Importance of ${p.name}`);num.setAttribute('aria-label',`Score ${p.name}`);range.oninput=()=>{p.score=Number(range.value);num.value=p.score;};num.onchange=()=>{p.score=Math.min(100,Math.max(0,Math.round(Number(num.value)||0)));range.value=p.score;num.value=p.score;};control.append(range,num);row.append(control);}const del=button('×',()=>{draft.priorities.splice(i,1);draw();},'icon-btn');del.setAttribute('aria-label',`Remove ${p.name}`);row.append(del);wrap.append(row);});const custom=el('div','custom-row'),input=el('input');input.placeholder='Add a custom priority';input.maxLength=100;const add=()=>{const name=input.value.trim();if(!name)return;if(draft.priorities.length>=30){toast('Maximum 30 priorities.');return;}if(draft.priorities.some(p=>p.name.toLowerCase()===name.toLowerCase())){toast('This priority already exists.');return;}draft.priorities.push({name,rank:Math.min(30,Math.max(0,...draft.priorities.map(p=>p.rank))+1),score:50});draw();};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add();}};custom.append(input,button('+ Add',add));wrap.append(custom);}draw();return wrap;}
+function preferenceEditor(draft){
+    const wrap = el('div');
+
+    const editor = field(
+        'Nice to Have',
+        draft.nice_to_have,
+        v => draft.nice_to_have = v,
+        {
+            multiline: true,
+            placeholder:
+                'Describe your preferences and what you are willing to compromise on...'
+        }
+    );
+
+    wrap.append(editor);
+
+    const examples = [
+        'I prefer lower prices, but I am willing to spend an extra NT$1,000 to avoid public holidays.',
+
+        'I am willing to pay slightly more for better weather and a lower chance of rain.',
+
+        'I prefer early arrivals and late departures, even if the flights are slightly more expensive.',
+
+        'I prefer hotels with direct airport bus services over cheaper hotels that require multiple transfers.',
+
+        'I prefer staying at the same hotel unless switching hotels saves more than NT$3,000.',
+
+        'I can extend my trip by one day if the overall travel cost is lower.',
+
+        'I would like to visit Tokyo DisneySea if my remaining budget allows.',
+
+        'I would prioritize travel dates with events related to my favorite anime or artists.'
+    ];
+
+    const hints = el('details');
+    hints.open = true;
+
+    hints.append(
+        el('summary', '', 'Need some inspiration?'),
+        el(
+            'p',
+            'muted',
+            'Click an example to add it, then adjust it to match your own preferences.'
+        )
+    );
+
+    const input = editor.querySelector('textarea');
+
+    examples.forEach(example => {
+        const item = button(
+            '+ ' + example,
+            () => {
+                const current =
+                    draft.nice_to_have.trim();
+
+                if (current.includes(example)) {
+                    return;
+                }
+
+                const next = current
+                    ? current + '\n' + example
+                    : example;
+
+                if (next.length > 6000) {
+                    toast('Maximum preference length reached.');
+                    return;
+                }
+
+                draft.nice_to_have = next;
+                input.value = next;
+            },
+            'quiet'
+        );
+
+        item.style.display = 'block';
+        item.style.width = '100%';
+        item.style.textAlign = 'left';
+        item.style.whiteSpace = 'normal';
+        item.style.marginBottom = '8px';
+
+        hints.append(item);
+    });
+
+    wrap.append(hints);
+
+    return wrap;
+}
 const modal=$('modal');function modalFrame(title,desc,content,actions,step){const box=el('div','modal-inner');if(step)box.append(el('div','step-label',step));const top=el('div','modal-top');top.append(el('h2','',title),button('×',()=>modal.close(),'icon-btn'));box.append(top,el('p','',desc),content);const bottom=el('div','modal-actions');actions.forEach(x=>bottom.append(x));box.append(bottom);$('modalBody').replaceChildren(box);if(!modal.open)modal.showModal();}
 function saveTrip(draft){state.trip=draft;state.ready=true;persist();renderTrip();modal.close();toast('Trip context saved. No searches were started.');syncTripCalendar();}
-function openEditor(k){if(busy){toast('Finish the current request before editing your trip.');return;}const draft=clone(state.trip);const m=meta.find(x=>x[0]===k);const content=k==='trip'?tripFields(draft):k==='priorities'?priorityEditor(draft):field(m[1],draft[k],v=>draft[k]=v,{multiline:true,placeholder:'Enter one item per line…'});modalFrame(k==='trip'?'Trip details':m[1],k==='trip'?'You can leave any details undecided.':m[3],content,[button('Cancel',()=>modal.close()),button('Save changes',()=>saveTrip(draft),'primary')]);}
+function openEditor(k){
+    if(busy){
+        toast(
+            'Finish the current request before editing your trip.'
+        );
+        return;
+    }
+
+    const draft = clone(state.trip);
+    const m = meta.find(x => x[0] === k);
+
+    if(k !== 'trip' && !m) return;
+
+    let content;
+
+    if(k === 'trip'){
+        content = tripFields(draft);
+    }else if(k === 'nice_to_have'){
+        content = preferenceEditor(draft);
+    }else{
+        content = field(
+            m[1],
+            draft[k],
+            v => draft[k] = v,
+            {
+                multiline: true,
+                placeholder: 'Enter one item per line…'
+            }
+        );
+    }
+
+    modalFrame(
+        k === 'trip' ? 'Trip details' : m[1],
+        k === 'trip'
+            ? 'You can leave any details undecided.'
+            : m[3],
+        content,
+        [
+            button('Cancel', () => modal.close()),
+            button(
+                'Save changes',
+                () => saveTrip(draft),
+                'primary'
+            )
+        ]
+    );
+}
 $('editTrip').onclick=()=>openEditor('trip');
-function onboarding(){const draft=clone(state.trip);const step1=()=>modalFrame('What matters most to you?','Rank your priorities or score their importance. You can change these at any time.',priorityEditor(draft),[button('Skip setup',()=>{state.ready=true;persist();modal.close();}),button('Continue →',step2,'primary')],'STEP 1 OF 2');function step2(){const content=tripFields(draft);meta.slice(1).forEach(([k,n,_,d])=>content.append(field(n,draft[k],v=>draft[k]=v,{multiline:true,placeholder:d})));modalFrame('Tell us about your trip','Share what you know so far. Everything is optional and editable.',content,[button('← Back',step1),button('Start planning',()=>saveTrip(draft),'primary')],'STEP 2 OF 2');}step1();}
+function onboarding(){
+    const draft = clone(state.trip);
+
+    function step1(){
+        modalFrame(
+            'Tell us about your trip',
+            'Share what you know so far. Everything is optional and editable.',
+            tripFields(draft),
+            [
+                button('Skip setup', () => {
+                    state.ready = true;
+                    persist();
+                    modal.close();
+                }),
+                button(
+                    'Continue →',
+                    step2,
+                    'primary'
+                )
+            ],
+            'STEP 1 OF 2'
+        );
+    }
+
+    function step2(){
+        const content = el('div');
+
+        meta.forEach(([k, n, _, d]) => {
+            if(k === 'nice_to_have'){
+                content.append(
+                    preferenceEditor(draft)
+                );
+            }else{
+                content.append(
+                    field(
+                        n,
+                        draft[k],
+                        v => draft[k] = v,
+                        {
+                            multiline: true,
+                            placeholder: d
+                        }
+                    )
+                );
+            }
+        });
+
+        modalFrame(
+            'What matters for your trip?',
+            'Tell us what is essential and where you are willing to compromise.',
+            content,
+            [
+                button('← Back', step1),
+                button(
+                    'Start planning',
+                    () => saveTrip(draft),
+                    'primary'
+                )
+            ],
+            'STEP 2 OF 2'
+        );
+    }
+
+    step1();
+}
 function safeLink(src){try{const u=new URL(src.url);if(!['https:','http:'].includes(u.protocol))return null;const a=el('a','',src.title||u.hostname);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a;}catch{return null;}}
 function safeUrl(u){try{const x=new URL(String(u));return ['https:','http:'].includes(x.protocol)?x.href:null;}catch{return null;}}
 function linkEl(url,label,cls=''){const href=safeUrl(url);if(!href)return null;const a=el('a',cls,label||new URL(href).hostname);a.href=href;a.target='_blank';a.rel='noopener noreferrer';return a;}

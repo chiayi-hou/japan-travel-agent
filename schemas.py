@@ -90,7 +90,16 @@ class TravelOption(BaseModel):
     costs: list[CostComponent] = Field(default_factory=list)
     missing_components: list[str] = Field(default_factory=list, description='Cost parts not researched or not available')
     must_follow: str = Field(default='', description='Each Must Follow item: satisfied, violated or not verified')
-    tradeoffs: list[str] = Field(default_factory=list, description='Trade-offs expressed against the user\'s actual priority order or scores; no invented numeric utility')
+    tradeoffs: list[str] = Field(
+    default_factory=list,
+    description=(
+        "Trade-offs based on the user's Must Follow "
+        "requirements and Nice to Have preferences, "
+        "including explicit conditional preferences. "
+        "Do not invent numeric utilities or unsupported "
+        "price comparisons."
+    )
+)
     cost_summary: dict = Field(default_factory=dict, description='Filled by the backend; leave empty')
 
 class ContextChange(BaseModel):
