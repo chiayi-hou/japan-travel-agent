@@ -1,0 +1,641 @@
+{
+  "tables": [
+    {
+      "table": "accommodation_statistics",
+      "description": "Monthly prefecture-level accommodation statistics, one row per year, month, prefecture and accommodation type. Never sum all together with individual types. NULL means unavailable, not zero. Rates should not be summed. Pandemic years 2020–2022 are atypical.",
+      "columns": [
+        {
+          "name": "year",
+          "type": "INTEGER",
+          "description": "Gregorian calendar year of the monthly survey.",
+          "enum_values": [
+            2019,
+            2020,
+            2021,
+            2022,
+            2023,
+            2024,
+            2025
+          ]
+        },
+        {
+          "name": "month",
+          "type": "INTEGER",
+          "description": "Calendar month (1 through 12).",
+          "enum_values": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        },
+        {
+          "name": "prefecture_code",
+          "type": "VARCHAR",
+          "description": "Two-digit Japanese prefecture code, including leading zero.",
+          "enum_values": [
+            "01",
+            "02",
+            "03",
+            "04",
+            "05",
+            "06",
+            "07",
+            "08",
+            "09",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15",
+            "16",
+            "17",
+            "18",
+            "19",
+            "20",
+            "21",
+            "22",
+            "23",
+            "24",
+            "25",
+            "26",
+            "27",
+            "28",
+            "29",
+            "30",
+            "31",
+            "32",
+            "33",
+            "34",
+            "35",
+            "36",
+            "37",
+            "38",
+            "39",
+            "40",
+            "41",
+            "42",
+            "43",
+            "44",
+            "45",
+            "46",
+            "47"
+          ]
+        },
+        {
+          "name": "prefecture",
+          "type": "VARCHAR",
+          "description": "English prefecture name.",
+          "enum_values": [
+            "Aichi",
+            "Akita",
+            "Aomori",
+            "Chiba",
+            "Ehime",
+            "Fukui",
+            "Fukuoka",
+            "Fukushima",
+            "Gifu",
+            "Gunma",
+            "Hiroshima",
+            "Hokkaido",
+            "Hyogo",
+            "Ibaraki",
+            "Ishikawa",
+            "Iwate",
+            "Kagawa",
+            "Kagoshima",
+            "Kanagawa",
+            "Kochi",
+            "Kumamoto",
+            "Kyoto",
+            "Mie",
+            "Miyagi",
+            "Miyazaki",
+            "Nagano",
+            "Nagasaki",
+            "Nara",
+            "Niigata",
+            "Oita",
+            "Okayama",
+            "Okinawa",
+            "Osaka",
+            "Saga",
+            "Saitama",
+            "Shiga",
+            "Shimane",
+            "Shizuoka",
+            "Tochigi",
+            "Tokushima",
+            "Tokyo",
+            "Tottori",
+            "Toyama",
+            "Wakayama",
+            "Yamagata",
+            "Yamaguchi",
+            "Yamanashi"
+          ]
+        },
+        {
+          "name": "prefecture_ja",
+          "type": "VARCHAR",
+          "description": "Japanese prefecture name.",
+          "enum_values": [
+            "三重県",
+            "京都府",
+            "佐賀県",
+            "兵庫県",
+            "北海道",
+            "千葉県",
+            "和歌山県",
+            "埼玉県",
+            "大分県",
+            "大阪府",
+            "奈良県",
+            "宮城県",
+            "宮崎県",
+            "富山県",
+            "山口県",
+            "山形県",
+            "山梨県",
+            "岐阜県",
+            "岡山県",
+            "岩手県",
+            "島根県",
+            "広島県",
+            "徳島県",
+            "愛媛県",
+            "愛知県",
+            "新潟県",
+            "東京都",
+            "栃木県",
+            "沖縄県",
+            "滋賀県",
+            "熊本県",
+            "石川県",
+            "神奈川県",
+            "福井県",
+            "福岡県",
+            "福島県",
+            "秋田県",
+            "群馬県",
+            "茨城県",
+            "長崎県",
+            "長野県",
+            "青森県",
+            "静岡県",
+            "香川県",
+            "高知県",
+            "鳥取県",
+            "鹿児島県"
+          ]
+        },
+        {
+          "name": "accommodation_type",
+          "type": "VARCHAR",
+          "description": "Accommodation category; all is the overall total, not an additional category to sum.",
+          "enum_values": [
+            "all",
+            "business_hotel",
+            "city_hotel",
+            "company_group_lodging",
+            "resort_hotel",
+            "ryokan",
+            "simple_lodging"
+          ]
+        },
+        {
+          "name": "establishments",
+          "type": "BIGINT",
+          "description": "Number of accommodation establishments reported in the survey."
+        },
+        {
+          "name": "guest_nights",
+          "type": "BIGINT",
+          "description": "Total guest nights, counting each guest for each night stayed; not unique visitors."
+        },
+        {
+          "name": "foreign_guest_nights",
+          "type": "BIGINT",
+          "description": "Guest nights attributed to foreign guests as defined by the source survey."
+        },
+        {
+          "name": "guests",
+          "type": "BIGINT",
+          "description": "Number of guests reported by accommodation establishments; not deduplicated across establishments."
+        },
+        {
+          "name": "foreign_guests",
+          "type": "BIGINT",
+          "description": "Number of foreign guests reported by establishments; not deduplicated across establishments."
+        },
+        {
+          "name": "bed_utilization_pct",
+          "type": "DOUBLE",
+          "description": "Bed capacity utilization rate on a 0–100 percentage scale."
+        },
+        {
+          "name": "rooms_used",
+          "type": "BIGINT",
+          "description": "Number of occupied room nights reported in the month."
+        },
+        {
+          "name": "room_occupancy_pct",
+          "type": "DOUBLE",
+          "description": "Room occupancy rate on a 0–100 percentage scale; a proxy for lodging demand, not measured crowd density."
+        },
+        {
+          "name": "source_file",
+          "type": "VARCHAR",
+          "description": "Filename of the original accommodation statistics workbook."
+        }
+      ]
+    },
+    {
+      "table": "accommodation_monthly",
+      "description": "View of accommodation_statistics restricted to the all category, one row per prefecture and month. Prefer this view for overall lodging demand and seasonality. Monthly values cannot establish daily or attraction-level crowd levels.",
+      "columns": [
+        {
+          "name": "year",
+          "type": "INTEGER",
+          "description": "Gregorian calendar year of the monthly survey.",
+          "enum_values": [
+            2019,
+            2020,
+            2021,
+            2022,
+            2023,
+            2024,
+            2025
+          ]
+        },
+        {
+          "name": "month",
+          "type": "INTEGER",
+          "description": "Calendar month (1 through 12).",
+          "enum_values": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        },
+        {
+          "name": "prefecture_code",
+          "type": "VARCHAR",
+          "description": "Two-digit Japanese prefecture code, including leading zero.",
+          "enum_values": [
+            "01",
+            "02",
+            "03",
+            "04",
+            "05",
+            "06",
+            "07",
+            "08",
+            "09",
+            "10",
+            "11",
+            "12",
+            "13",
+            "14",
+            "15",
+            "16",
+            "17",
+            "18",
+            "19",
+            "20",
+            "21",
+            "22",
+            "23",
+            "24",
+            "25",
+            "26",
+            "27",
+            "28",
+            "29",
+            "30",
+            "31",
+            "32",
+            "33",
+            "34",
+            "35",
+            "36",
+            "37",
+            "38",
+            "39",
+            "40",
+            "41",
+            "42",
+            "43",
+            "44",
+            "45",
+            "46",
+            "47"
+          ]
+        },
+        {
+          "name": "prefecture",
+          "type": "VARCHAR",
+          "description": "English prefecture name.",
+          "enum_values": [
+            "Aichi",
+            "Akita",
+            "Aomori",
+            "Chiba",
+            "Ehime",
+            "Fukui",
+            "Fukuoka",
+            "Fukushima",
+            "Gifu",
+            "Gunma",
+            "Hiroshima",
+            "Hokkaido",
+            "Hyogo",
+            "Ibaraki",
+            "Ishikawa",
+            "Iwate",
+            "Kagawa",
+            "Kagoshima",
+            "Kanagawa",
+            "Kochi",
+            "Kumamoto",
+            "Kyoto",
+            "Mie",
+            "Miyagi",
+            "Miyazaki",
+            "Nagano",
+            "Nagasaki",
+            "Nara",
+            "Niigata",
+            "Oita",
+            "Okayama",
+            "Okinawa",
+            "Osaka",
+            "Saga",
+            "Saitama",
+            "Shiga",
+            "Shimane",
+            "Shizuoka",
+            "Tochigi",
+            "Tokushima",
+            "Tokyo",
+            "Tottori",
+            "Toyama",
+            "Wakayama",
+            "Yamagata",
+            "Yamaguchi",
+            "Yamanashi"
+          ]
+        },
+        {
+          "name": "prefecture_ja",
+          "type": "VARCHAR",
+          "description": "Japanese prefecture name.",
+          "enum_values": [
+            "三重県",
+            "京都府",
+            "佐賀県",
+            "兵庫県",
+            "北海道",
+            "千葉県",
+            "和歌山県",
+            "埼玉県",
+            "大分県",
+            "大阪府",
+            "奈良県",
+            "宮城県",
+            "宮崎県",
+            "富山県",
+            "山口県",
+            "山形県",
+            "山梨県",
+            "岐阜県",
+            "岡山県",
+            "岩手県",
+            "島根県",
+            "広島県",
+            "徳島県",
+            "愛媛県",
+            "愛知県",
+            "新潟県",
+            "東京都",
+            "栃木県",
+            "沖縄県",
+            "滋賀県",
+            "熊本県",
+            "石川県",
+            "神奈川県",
+            "福井県",
+            "福岡県",
+            "福島県",
+            "秋田県",
+            "群馬県",
+            "茨城県",
+            "長崎県",
+            "長野県",
+            "青森県",
+            "静岡県",
+            "香川県",
+            "高知県",
+            "鳥取県",
+            "鹿児島県"
+          ]
+        },
+        {
+          "name": "accommodation_type",
+          "type": "VARCHAR",
+          "description": "Accommodation category; all is the overall total, not an additional category to sum.",
+          "enum_values": [
+            "all"
+          ]
+        },
+        {
+          "name": "establishments",
+          "type": "BIGINT",
+          "description": "Number of accommodation establishments reported in the survey."
+        },
+        {
+          "name": "guest_nights",
+          "type": "BIGINT",
+          "description": "Total guest nights, counting each guest for each night stayed; not unique visitors."
+        },
+        {
+          "name": "foreign_guest_nights",
+          "type": "BIGINT",
+          "description": "Guest nights attributed to foreign guests as defined by the source survey."
+        },
+        {
+          "name": "guests",
+          "type": "BIGINT",
+          "description": "Number of guests reported by accommodation establishments; not deduplicated across establishments."
+        },
+        {
+          "name": "foreign_guests",
+          "type": "BIGINT",
+          "description": "Number of foreign guests reported by establishments; not deduplicated across establishments."
+        },
+        {
+          "name": "bed_utilization_pct",
+          "type": "DOUBLE",
+          "description": "Bed capacity utilization rate on a 0–100 percentage scale."
+        },
+        {
+          "name": "rooms_used",
+          "type": "BIGINT",
+          "description": "Number of occupied room nights reported in the month."
+        },
+        {
+          "name": "room_occupancy_pct",
+          "type": "DOUBLE",
+          "description": "Room occupancy rate on a 0–100 percentage scale; a proxy for lodging demand, not measured crowd density."
+        },
+        {
+          "name": "source_file",
+          "type": "VARCHAR",
+          "description": "Filename of the original accommodation statistics workbook."
+        }
+      ]
+    },
+    {
+      "table": "public_holidays",
+      "description": "Official Japanese statutory holidays, one row per date. Does not cover every school holiday, festival or non-statutory vacation period. Missing future dates beyond coverage are unknown, not necessarily non-holidays.",
+      "columns": [
+        {
+          "name": "date",
+          "type": "DATE",
+          "description": "Calendar date of the Japanese statutory holiday."
+        },
+        {
+          "name": "holiday_name_ja",
+          "type": "VARCHAR",
+          "description": "Original Japanese holiday name.",
+          "enum_values": [
+            "こどもの日",
+            "みどりの日",
+            "スポーツの日",
+            "休日",
+            "休日（祝日扱い）",
+            "体育の日",
+            "体育の日（スポーツの日）",
+            "元日",
+            "勤労感謝の日",
+            "即位礼正殿の儀",
+            "大喪の礼",
+            "天皇誕生日",
+            "山の日",
+            "建国記念の日",
+            "憲法記念日",
+            "成人の日",
+            "敬老の日",
+            "文化の日",
+            "春分の日",
+            "昭和の日",
+            "海の日",
+            "秋分の日",
+            "結婚の儀"
+          ]
+        },
+        {
+          "name": "holiday_name_en",
+          "type": "VARCHAR",
+          "description": "English holiday name where a translation is available; NULL otherwise.",
+          "enum_values": [
+            "Autumnal Equinox Day",
+            "Children’s Day",
+            "Coming of Age Day",
+            "Constitution Memorial Day",
+            "Culture Day",
+            "Emperor’s Birthday",
+            "Enthronement Ceremony",
+            "Greenery Day",
+            "Imperial Funeral",
+            "Imperial Wedding",
+            "Labor Thanksgiving Day",
+            "Marine Day",
+            "Mountain Day",
+            "National Foundation Day",
+            "New Year’s Day",
+            "Respect for the Aged Day",
+            "Showa Day",
+            "Sports Day",
+            "Statutory holiday",
+            "Statutory holiday (treated as public holiday)",
+            "Vernal Equinox Day"
+          ]
+        }
+      ]
+    },
+    {
+      "table": "hotel_price_index",
+      "description": "Nationwide monthly Japanese hotel charges CPI (item 9300, 2020 base), 2019–2025. Prefer 2023–2025 for recent seasonal comparisons; 2020–2022 are atypical. Average relative_price_index by month across selected years. Not city-level, hotel-specific, daily, live prices or predictions. Use only to prioritize candidate months, not to rule out other dates.",
+      "columns": [
+        {
+          "name": "year",
+          "type": "INTEGER",
+          "description": "Gregorian calendar year.",
+          "enum_values": [
+            2019,
+            2020,
+            2021,
+            2022,
+            2023,
+            2024,
+            2025
+          ]
+        },
+        {
+          "name": "month",
+          "type": "INTEGER",
+          "description": "Calendar month (1 through 12).",
+          "enum_values": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12
+          ]
+        },
+        {
+          "name": "hotel_cpi",
+          "type": "DOUBLE",
+          "description": "Nationwide Japan hotel charges CPI, item 9300, 2020 base = 100; not a price in yen."
+        },
+        {
+          "name": "annual_avg_cpi",
+          "type": "DOUBLE",
+          "description": "Arithmetic mean of the twelve monthly hotel CPI values in the same year."
+        },
+        {
+          "name": "relative_price_index",
+          "type": "DOUBLE",
+          "description": "Monthly hotel CPI divided by its annual average times 100. Above 100 means above that year’s average; not a future price forecast."
+        }
+      ]
+    }
+  ]
+}

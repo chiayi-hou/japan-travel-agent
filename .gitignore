@@ -1,0 +1,41 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.pytest_cache/
+
+# Virtual environments
+.venv/
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+credentials.json
+service-account*.json
+
+# Runtime databases and caches
+conversations.db*
+data/hotel_cache.sqlite3*
+data/flight_cache.sqlite3*
+data/*.sqlite3-journal
+data/*.sqlite3-wal
+data/*.sqlite3-shm
+
+# Logs and backups
+data/backups/
+data/evaluation_log.jsonl
+*.log
+
+# Frontend dependencies
+node_modules/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
