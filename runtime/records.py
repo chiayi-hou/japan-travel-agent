@@ -4,7 +4,8 @@ Flights and hotels reach the frontend through this path. Departure tokens and cr
 (tool results are already redacted; records contain only display fields). Each record carries its provenance:
 mode (live/mock), cache status and retrieval time."""
 import json
-from datetime import datetime
+from datetime import datetime, timezone
+import hashlib
 
 
 def _load(call):
@@ -309,3 +310,39 @@ def forecast_days(tool_calls):
                           'temp_min': row.get('temperature_2m_min'),
                           'precip_probability': row.get('precipitation_probability_max')}
     return [days[d] for d in sorted(days)]
+
+
+# Writer retry checkpoint: stored through the existing server-side session-evidence DB.
+# No raw tool payloads, private departure tokens or browser-supplied snapshots are required.
+LAST_RESEARCH_KEY = 'last_research_snapshot'
+
+
+def trip_fingerprint(trip):
+    """Prevent accidentally reusing results after saved travel constraints change."""
+    data = trip.prompt_data()
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode('utf-8')).hexdigest()
+
+
+def remember_research(evidence, trip, request, findings_text, mode, status='pending'):
+    snapshot = {
+        'version': 1,
+        'request': str(request),
+        'findings_text': str(findings_text),
+        'mode': mode,
+        'status': status,
+        'captured_at': datetime.now(timezone.utc).isoformat(),
+        'trip_fingerprint': trip_fingerprint(trip),
+    }
+    evidence[LAST_RESEARCH_KEY] = snapshot
+    return snapshot
+
+
+def last_research(evidence):
+    snapshot = (evidence or {}).get(LAST_RESEARCH_KEY)
+    if not isinstance(snapshot, dict) or snapshot.get('version') != 1:
+        return None
+    if not all(isinstance(snapshot.get(k), str) and snapshot[k].strip() for k in ('request', 'findings_text', 'captured_at', 'trip_fingerprint')):
+        return None
+    if snapshot.get('mode') not in ('simple', 'analysis', 'options', 'events') or snapshot.get('status') not in ('pending', 'failed', 'completed'):
+        return None
+    return snapshot

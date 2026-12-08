@@ -19,11 +19,18 @@ function defaults(){
         existing_plans: ''
     };
 }
-function fresh(){return {trip:defaults(),sessionId:null,ready:false,messages:[],blocks:[],analysisContext:null,activity:[],calendar:newCal(),coverage:[],options:[],optionHistory:[],records:{flights:[],hotels:[]},reqNo:0};}
+function fresh(){return {trip:defaults(),sessionId:null,ready:false,messages:[],blocks:[],analysisContext:null,activity:[],calendar:newCal(),coverage:[],options:[],optionHistory:[],records:{flights:[],hotels:[]},reqNo:0, hiddenBlocks: [],};}
 let state=fresh();try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.trip&&Array.isArray(saved.messages)&&Array.isArray(saved.blocks)&&Array.isArray(saved.activity)){state=saved;}}catch{}
 let busy=false;
-function migrateState(){if(!Array.isArray(state.coverage))state.coverage=[];if(!Array.isArray(state.options))state.options=[];if(!Array.isArray(state.optionHistory))state.optionHistory=[];if(!state.records||!Array.isArray(state.records.flights))state.records={flights:[],hotels:[]};if(!Number.isFinite(state.reqNo))state.reqNo=0;if(!state.calendar||!Array.isArray(state.calendar.items)){state.calendar=newCal();}if(!state.calendar.weather)state.calendar.weather={};
-  const old=state.dayLayer;delete state.dayLayer;if(old&&typeof old==='object')for(const d of Object.values(old)){if(hasWeather(d))setWeather(d);if(d.status==='holiday')upsertDay(d,'Public holidays');}
+function migrateState(){
+    if(!Array.isArray(state.hiddenBlocks))state.hiddenBlocks=[];
+    if(!Array.isArray(state.coverage))state.coverage=[];
+    if(!Array.isArray(state.options))state.options=[];
+    if(!Array.isArray(state.optionHistory))state.optionHistory=[];
+    if(!state.records||!Array.isArray(state.records.flights))state.records={flights:[],hotels:[]};
+    if(!Number.isFinite(state.reqNo))state.reqNo=0;
+    if(!state.calendar||!Array.isArray(state.calendar.items)){state.calendar=newCal();}
+    if(!state.calendar.weather)state.calendar.weather={};  const old=state.dayLayer;delete state.dayLayer;if(old&&typeof old==='object')for(const d of Object.values(old)){if(hasWeather(d))setWeather(d);if(d.status==='holiday')upsertDay(d,'Public holidays');}
   const rest=absorbBlocks(state.blocks);state.blocks=rest;}
 // Do not persist raw Google search responses or tool logs containing grounded results in localStorage.
 function persist(){try{const clean=clone(state);clean.messages=clean.messages.map(({grounding,...m})=>grounding?.length?{...m,groundingUnavailable:true}:m);clean.activity=[];localStorage.setItem(key,JSON.stringify(clean));}catch{toast('Browser storage unavailable; changes remain in this tab.');}}
@@ -446,7 +453,80 @@ function eventList(){const evs=cal().items.filter(x=>x.kind==='event'&&x.origin=
   [...evs].sort((a,b)=>(a.start_date||'9999').localeCompare(b.start_date||'9999')).forEach(e=>{const row=el('div','event-row');const h=el('strong');const a=linkEl(e.article_url,e.title||e.title_ja||'Event','event-title-link');h.append(a||document.createTextNode(e.title||e.title_ja));row.append(h,el('small','muted',[e.start_date?(e.start_date===e.end_date?e.start_date:`${e.start_date} — ${e.end_date}`):'Dates not confirmed',e.venue].filter(Boolean).join(' · ')));
     const links=el('span','event-links');const r=linkEl(e.reservation_url,'Reservation','event-link');if(r)links.append(r);(e.twitter_urls||[]).forEach((u,i)=>{const x=linkEl(u,'X / Twitter'+((e.twitter_urls.length>1)?' '+(i+1):''),'event-link');if(x)links.append(x);});const o=linkEl(e.official_url,'Official site','event-link');if(o)links.append(o);if(links.childNodes.length)row.append(links);box.append(row);});return box;}
 function subsection(title,node){if(!node)return null;const d=el('details','subsection');d.open=true;d.append(el('summary','',title),node);return d;}
-function blockPanel(b){const p=el('section','panel');p.append(el('h3','',b.title));if(b.description)p.append(rich('p','',b.description));if(b.kind==='table')p.append(tableBlock(b));if(b.kind==='chart')p.append(chartBlock(b));if(b.kind==='plans')p.append(planBlock(b));if(b.sources?.length)p.append(sources(b.sources));if(b.caveat)p.append(rich('p','caveat',b.caveat));return p;}
+function isBlockHidden(id){
+    return state.hiddenBlocks.includes(id);
+}
+
+function workspaceBlockId(b){
+    return 'block:' + hash(JSON.stringify(b));
+}
+
+function dismissible(node, id){
+    if(!node || isBlockHidden(id)){
+        return null;
+    }
+
+    node.classList.add('dismissible-block');
+
+    const close = button(
+        '×',
+        event => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if(!isBlockHidden(id)){
+                state.hiddenBlocks.push(id);
+            }
+
+            persist();
+            renderWorkspace();
+
+            toast('Hidden from workspace. Research data is preserved.');
+        },
+        'dismiss-block'
+    );
+
+    close.title = 'Hide from workspace';
+    close.setAttribute(
+        'aria-label',
+        'Hide this information from workspace'
+    );
+
+    node.append(close);
+
+    return node;
+}
+function blockPanel(b){
+    const id = workspaceBlockId(b);
+
+    if(isBlockHidden(id)){
+        return null;
+    }
+
+    const p = el('section', 'panel');
+
+    p.append(el('h3', '', b.title));
+
+    if(b.description)
+        p.append(rich('p', '', b.description));
+
+    if(b.kind === 'table')
+        p.append(tableBlock(b));
+
+    if(b.kind === 'chart')
+        p.append(chartBlock(b));
+
+    if(b.kind === 'plans')
+        p.append(planBlock(b));
+
+    if(b.sources?.length)
+        p.append(sources(b.sources));
+
+    if(b.caveat)
+        p.append(rich('p', 'caveat', b.caveat));
+
+    return dismissible(p, id);
+}
 const blockInfo=b=>({section:b.section==='historical'?'historical':'live_research',sub:b.subsection||'other'});
 function optionSetNote(h){return el('p','muted',`Replaced ${fmtTime(h.replacedAt)||''}: outdated proposals kept for reference.`);}
 const ACCESS={bus_stops_at_hotel:'Airport bus stops at the hotel entrance',bus_stops_at_nearby_terminal_or_station:'Airport bus stops at a nearby terminal or station',hotel_connected_to_bus_terminal_indoors:'Hotel connected to the bus terminal indoors',needs_additional_transport:'Needs additional transport',not_researched:'Airport access not researched'};
@@ -517,16 +597,57 @@ function calendarPanel(){
 function planBlock(b){const box=el('div','plans');(b.plans||[]).forEach((p,i)=>{const c=el('article','plan');c.append(el('div','tag',`PLAN ${String.fromCharCode(65+i)}`),el('h4','',p.title));if(p.cost)c.append(el('p','price',p.cost));if(p.dates)c.append(el('p','muted',p.dates));if(p.summary)c.append(el('p','',p.summary));for(const [name,items] of [['Benefits',p.benefits],['Trade-offs',p.tradeoffs]]){if(items?.length){c.append(el('div','section-label',name));const ul=el('ul');items.forEach(x=>ul.append(el('li','',x)));c.append(ul);}}if(p.constraints)c.append(el('div','section-label','Requirements'),el('p','',p.constraints));box.append(c);});return box;}
 function updateWorkspaceStatus(){const outdated=state.blocks.length&&state.analysisContext&&state.analysisContext!==JSON.stringify(state.trip);const status=$('workspaceStatus');status.textContent=busy?'Researching…':outdated?'Context changed':state.blocks.length?'Latest analysis':'Ready to plan';status.title=outdated?'This analysis was produced before the latest trip changes. Ask the assistant to update it when ready.':'';status.classList.toggle('outdated',Boolean(outdated&&!busy));$('workspaceLoading').hidden=!busy;}
 function renderWorkspace(){const root=$('workspaceContent');root.replaceChildren();updateWorkspaceStatus();
-  const blocks=state.blocks.map(b=>({b,...blockInfo(b)}));const hasAny=state.options.length||blocks.length||state.records.flights.length||state.records.hotels.length||state.coverage.length||calHasContent();
+  if(state.hiddenBlocks.length){
+    const toolbar = el('div', 'workspace-view-toolbar');
+
+    toolbar.append(
+        button(
+            `Restore hidden (${state.hiddenBlocks.length})`,
+            () => {
+                state.hiddenBlocks = [];
+
+                persist();
+                renderWorkspace();
+
+                toast('Hidden workspace information restored.');
+            },
+            'quiet restore-blocks'
+        )
+    );
+
+    root.append(toolbar);
+}
+  const blocks = state.blocks
+    .filter(b => !isBlockHidden(workspaceBlockId(b)))
+    .map(b => ({b, ...blockInfo(b)}));
+  const hasAny=state.options.length||blocks.length||state.records.flights.length||state.records.hotels.length||state.coverage.length||calHasContent();
   $('workspaceTitle').textContent=hasAny?'Your travel options':'Explore your options';
   // Fixed order, decided here (not by the Writer): 1 Calendar, 2 Recommended Travel Options, 3 Live Research, 4 Historical Insights.
   const cp=el('section','panel calendar-panel');cp.dataset.section='calendar';cp.append(el('h3','','Calendar'),calendarPanel());root.append(cp);
-  if(state.options.length||state.optionHistory.length){const p=el('section','panel options-panel');p.dataset.section='options';p.append(el('h3','','Recommended Travel Options'),el('p','muted','Decisions and trade-offs. Prices come from retrieved records only; missing parts are listed, never filled in.'));
+  if(
+    (state.options.length || state.optionHistory.length)
+    && !isBlockHidden('recommended-options')
+){const p=el('section','panel options-panel');p.dataset.section='options';p.append(el('h3','','Recommended Travel Options'),el('p','muted','Decisions and trade-offs. Prices come from retrieved records only; missing parts are listed, never filled in.'));
     if(state.options.length)p.append(optionCards(state.options));
     if(state.optionHistory.length){const d=el('details','subsection');d.append(el('summary','',`Earlier proposals (outdated, ${state.optionHistory.length})`));state.optionHistory.forEach(h=>{d.append(optionSetNote(h),optionCards(h.options,true));});p.append(d);}
-    root.append(p);}
+    root.append(
+    dismissible(p, 'recommended-options')
+);}
   const live=el('section','panel live-panel');live.dataset.section='live';live.append(el('h3','','Live Research'));let n=0;
-  const add=(title,node)=>{const sec=subsection(title,node);if(sec){live.append(sec);n++;}};
+const add = (title, node) => {
+    if(!node) return;
+
+    const id = 'live:' + title;
+
+    if(isBlockHidden(id)) return;
+
+    const sec = subsection(title, node);
+
+    if(sec){
+        live.append(dismissible(sec, id));
+        n++;
+    }
+};
   add('Flight Results',flightResults());add('Hotel Results',hotelResults());
   const bsub=k=>{const list=blocks.filter(x=>x.section==='live_research'&&x.sub===k);if(!list.length)return null;const w=el('div');list.forEach(x=>w.append(blockPanel(x.b)));return w;};
   add('Airport Transportation',bsub('transport'));add('Weather Forecast',(()=>{const f=forecastList(),b=bsub('weather');if(!f&&!b)return null;const w=el('div');if(f)w.append(f);if(b)w.append(b);return w;})());

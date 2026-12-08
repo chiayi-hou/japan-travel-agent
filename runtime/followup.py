@@ -9,7 +9,40 @@ import re
 _REF = re.compile(r"\b(?:option|plan)\s+[a-e]\b|\bthe\s+(?:option|plan)s?\b|\bthat\s+(?:option|plan|price|total|number)|\bthose\s+(?:prices|results|options|flights|hotels|numbers)|\byou\s+(?:gave|showed|suggested|recommended|found|quoted|mentioned|displayed|listed)|\byour\s+(?:estimate|recommendation|options?|price|prices|numbers|calculation|total)|\b(?:earlier|previous(?:ly)?|above)\b|\bdisplayed\s+price|\bthis\s+(?:price|total)|上面|剛剛|刚刚|你給|你给|之前", re.I)
 _ASK = re.compile(r"real[- ]?time|\blive\b|estimat|\bactual\b|displayed|how\s+(?:did|do|was|is)\s+(?:you|that|this|it|the)|where\s+(?:did|does|is).{0,40}(?:come|get|from)|\bsource\b|why\s+(?:is|did|was|does)|\bexplain\b|\bmock\b|verified|accurate|are\s+you\s+sure|\bconfirm|includ(?:e|es|ed)\b|are\s+you\s+able|can\s+you\s+(?:actually\s+)?(?:get|check|retrieve)|up[- ]to[- ]date|stale|cache|when\s+was|真的|即時|即时|估計|估计|實際|实际", re.I)
 _PROVENANCE = re.compile(r"where\s+(?:did|does|is).{0,40}(?:come|get|from)|real[- ]?time|\blive\b|estimat|displayed|\bactual\b|how\s+(?:did|do|was|is)\s+(?:you|that|this|it|the).{0,30}(?:calculat|get|know|price|total)|\bsource\b|\bmock\b|cache|up[- ]to[- ]date|stale|accurate|when\s+was|真的|即時|即时|估計|估计|實際|实际", re.I)
-_REFRESH = re.compile(r"refresh|re-?check|re-?search|search\s+again|look\s+(?:it\s+)?up\s+again|check\s+again|update\s+(?:the\s+)?(?:price|quote|option)|\blatest\b|fetch|get\s+me\s+(?:new|fresh|current)|(?:new|fresh|current)\s+(?:price|quote|flight|option|hotel)s?|find\s+(?:me\s+)?(?:more|other|new|alternative)|try\s+(?:another|other)|other\s+(?:dates|options|hotels|flights)|重新|再查|更新|刷新", re.I)
+_REFRESH = re.compile(r"\brefresh\b|\bre-?check\b|\bre-search\b|\b(?:re)?search\s+again\b|look\s+(?:it\s+)?up\s+again|check\s+again|update\s+(?:the\s+)?(?:price|quote|option)|\blatest\b|fetch|get\s+me\s+(?:new|fresh|current)|(?:new|fresh|current)\s+(?:price|quote|flight|option|hotel)s?|find\s+(?:me\s+)?(?:more|other|new|alternative)|try\s+(?:another|other)|other\s+(?:dates|options|hotels|flights)|重新(?:查|搜尋|搜索|確認|驗證)|再查|更新|刷新", re.I)
+
+
+
+# A retry of synthesis is not a new research request. Handle this before the other routers.
+_NO_NEW_SEARCH = re.compile(
+    r"\b(?:no new (?:searches?|research|tool calls?)|without (?:new )?(?:searching|researching|calling (?:any )?(?:external )?tools)|"
+    r"(?:do not|don't|never)\s+(?:perform|run|make|start|conduct)\s+(?:any\s+)?(?:new\s+)?(?:searches?|research|tool calls?)|"
+    r"(?:do not|don't)\s+(?:search again|call (?:any )?(?:external )?tools)|"
+    r"(?:use|reuse)\s+only\s+(?:the\s+)?(?:existing|saved|previous|already collected)\b)|"
+    r"不(?:要|用|必)(?:再|重新)?(?:查|搜尋|搜索|呼叫工具)|不要新的搜尋|只用(?:剛剛|先前|之前|已有|現有)", re.I)
+_RETRY_WRITER = re.compile(
+    r"\b(?:retry|rerun|re-run|restart|regenerate|resume)\b.{0,45}\b(?:writer|synthesis|response|answer|summari[sz]ation|generating|output)\b|"
+    r"\b(?:writer|synthesis)\b.{0,45}\b(?:retry|again|timeout|timed out|failed)\b|"
+    r"\b(?:retry|regenerate)\s+(?:the\s+)?(?:previous|last)\s+(?:request|response|answer)\b|"
+    r"重新(?:寫|整理|生成|輸出|產生)|重試(?:writer|回覆|回答|整理)|再(?:寫|整理|生成|輸出)一次", re.I)
+_RECAP_RESEARCH = re.compile(r"\b(?:summari[sz]e|recap|synthesi[sz]e|display|show|write|present)\b.{0,100}(?:research findings|previous attempt|last attempt|previous research|saved research|research results)|(?:整理|總結|寫出|顯示).{0,40}(?:剛剛|之前|先前|已查).{0,20}(?:結果|資料|資訊)", re.I)
+
+def requests_no_search(message):
+    return bool(_NO_NEW_SEARCH.search(message or ''))
+
+def is_retry_synthesis(message, pending=False):
+    text = (message or '').strip()
+    # "Do not search again" is a prohibition, not a request to refresh.
+    if _REFRESH.search(_NO_NEW_SEARCH.sub('', text)) and not requests_no_search(text):
+        return False
+    if _RETRY_WRITER.search(text) or _RECAP_RESEARCH.search(text):
+        return True
+    return bool(pending and re.fullmatch(r"(?:please\s+)?(?:retry|try again|retry please|再試一次|重試|再來一次)[.!?。！？]*", text, re.I))
+
+_HISTORY_REF = re.compile(r"\b(?:those|these|same|earlier|previous|above|again|instead|former|latter|what about|how about|as before|you (?:found|said|suggested|recommended)|(?:that|this) (?:one|option|hotel|date|price|period|difference|result|plan|trip|flight|number|information)|(?:add|put|save|change) (?:this|that|it)|is it|was it|does it)\b|剛剛|刚刚|之前|上面|那個|這個|這些|那些|改成|一樣|一样", re.I)
+
+def needs_history(message):
+    return bool(_HISTORY_REF.search(message or ''))
 
 
 _DISPLAY_TARGET = re.compile(r"calendar|workspace|event(?:s| list)?|flight(?:s| results)?|hotel(?:s| prices)?|行事曆|日曆|活动|活動|機票|飯店|酒店", re.I)
@@ -111,6 +144,8 @@ _NO_RESEARCH = re.compile(r'\b(?:summari[sz]e|recap|remind me|my (?:current )?(?
 
 def needs_research(message):
     text = message or ''
+    if requests_no_search(text) or is_retry_synthesis(text) or is_plan_entry(text):
+        return False
     if not _DOMAIN.search(text) or not _RESEARCH_ASK.search(text):
         return False
     # Pure preference/summary/context-update requests stay tool-free, unless they also ask for new data.
@@ -119,16 +154,46 @@ def needs_research(message):
     return True
 
 
-# A user stating their own plans, or asking to add/remove calendar entries, is user data, not a research request.
-# Such messages skip the Lead entirely and go straight to the Writer.
+# A statement of plans/preferences or explicit saved-state edit is user data, not research.
 _PLAN_ENTRY = re.compile(
     r"\b(?:i|we)(?:'m| am| are)?\s+(?:plan(?:ning)?|going|want|would like|wish|hope)\s+to\s+(?:go|visit|see|stop|stay|check out|eat|try)\b"
-    r"|\b(?:add|put|schedule|save|include|insert|delete|remove|clear|erase)\b.{0,80}\b(?:plan|plans|itinerary|calendar|schedule)\b"
-    r"|我(?:要|想|打算|計畫|计划|預計)去|(?:加|放|新增|寫|写)(?:到|入|進)(?:我的)?(?:行程|行事曆|日曆|日历|計畫|计划)|(?:行程|行事曆|日曆).{0,6}(?:刪除|删除|移除)|行きたい|予定に(?:追加|入れ)", re.I)
+    r"|\b(?:i|we)(?:'ve| have)?\s+(?:booked|decided)\b|\b(?:i|we)\s+(?:prefer|must|have to|need to be|would rather)\b"
+    r"|\b(?:add|put|schedule|save|include|insert|delete|remove|clear|erase|update|change|set|replace|record)\b.{0,100}\b(?:plans?|itinerary|calendar|schedule|travel (?:window|period|dates)|trip dates|must follow|nice to have|preferences|destination|origin|travelers|confirmed bookings|existing plans)\b"
+    r"|我(?:要|想|打算|計畫|计划|預計)去|我(?:比較喜歡|偏好|必須|一定要|已經訂|已訂)|(?:加|放|新增|寫|写)(?:到|入|進)(?:我的)?(?:行程|行事曆|日曆|日历|計畫|计划)|(?:行程|行事曆|日曆).{0,6}(?:刪除|删除|移除)|(?:修改|更改|設定|更新).{0,30}(?:旅行日期|旅遊日期|行程|偏好|目的地)|行きたい|予定に(?:追加|入れ)", re.I)
+# Only actual requests for new facts veto an edit. Polite "could you add ...?" and
+# nouns such as hotel/flight are not, by themselves, research requests.
 _RESEARCH_REQUEST = re.compile(
-    r"\b(?:find|search|look\s*up|compare|check|recommend|suggest|what|which|when|where|how|is there|are there|any|opening hours|hours|price|prices|cost|weather|forecast|flights?|hotels?|reserv\w*|tickets?|crowd\w*)\b"
-    r"|[?？]|找|查|比較|比较|推薦|推荐|調べ|探し|教えて|營業|营业|開放|票價|票价", re.I)
+    r"\b(?:find|search|look\s*up|compare|recommend|suggest|verify|refresh|re-?check)\b"
+    r"|\bcheck\s+(?:if|whether|availability|prices?|rates?|opening hours|the (?:price|schedule|weather))\b"
+    r"|\b(?:what|which|when|where|how much|how long|how do|how can|is there|are there)\b"
+    r"|\b(?:is|are)\s+(?:it|they|the .{0,40})\s*(?:open|available|expensive|cheap|crowded)\b"
+    r"|\b(?:can|could|would)\s+you\s+(?:tell|check|get|retrieve)\b"
+    r"|(?:幫我查|幫我找|查一下|找一下|搜尋|搜索|比較|比较|推薦|推荐|有沒有|多少錢|幾點|能不能查|是否有|是否營業|調べ|探し|教えて)", re.I)
 
 def is_plan_entry(message):
     text = message or ''
-    return bool(_PLAN_ENTRY.search(text)) and not _RESEARCH_REQUEST.search(text)
+    return bool(_PLAN_ENTRY.search(text)) and not bool(_RESEARCH_REQUEST.search(text))
+
+
+def calendar_edit_requested(message):
+    """Include calendar IDs only for actual edits, not a bus or railway schedule inquiry."""
+    text = message or ''
+    return bool(re.search(r"\b(?:add|put|schedule|save|include|insert|delete|remove|clear|erase|update|change|set|replace|record)\b.{0,100}\b(?:plans?|itinerary|calendar|schedule)\b|(?:add|remove|delete|clear)\b.{0,50}\b(?:event|reminder)\b|(?:加|放|新增|寫|写|刪除|移除|修改).{0,25}(?:行事曆|日曆|行程)|予定に(?:追加|入れ)", text, re.I))
+
+
+def research_response_mode(message, findings, has_candidates=False):
+    """Choose the Writer workload from the request, not merely the presence of Booking."""
+    m = message or ''
+    booking = any(f.get('specialty') == 'booking' and f.get('status') == 'completed' for f in findings or [])
+    flights = bool(re.search(r'\b(?:flights?|airfare|airline|fares?)\b|機票|航班', m, re.I))
+    hotels = bool(re.search(r'\b(?:hotels?|accommodations?|lodging)\b|飯店|住宿|酒店', m, re.I))
+    full_plan = bool(re.search(r'\b(?:travel|trip)\s+(?:options|plans|alternatives)\b|\b(?:plan|compare|recommend|design|build)\b.{0,45}\b(?:trip|itinerary|date pairs|travel dates)\b|比較.{0,20}(?:行程|旅遊方案)|規劃.{0,20}(?:旅行|行程)', m, re.I))
+    if booking and (has_candidates or full_plan or (flights and hotels)):
+        return 'options'
+    transport = bool(re.search(r'airport.{0,60}bus|bus.{0,60}airport|limousine|\b(?:railway|train|transit|shuttle)\b|機場巴士|機場接駁|直達巴士|電車', m, re.I))
+    comparisons = bool(re.search(r'\b(?:compare|historical|historically|trends?|generally|typically|seasonal|different periods|cheaper|cheapest|more expensive)\b|比較|歷史|歷年|往年|趨勢', m, re.I))
+    if transport and not comparisons and not full_plan:
+        return 'simple'
+    if hotels and not comparisons and not full_plan and not flights:
+        return 'simple'
+    return 'analysis'

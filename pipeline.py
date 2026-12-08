@@ -7,10 +7,12 @@ import time
 import re
 from agents import Runner
 from schemas import TravelOutput
-from runtime.followup import needs_research, is_plan_entry
+from runtime.followup import (needs_research, is_plan_entry, is_retry_synthesis, requests_no_search,
+                              needs_history, calendar_edit_requested, research_response_mode)
 from runtime.followup import is_followup, provenance_answer, compact_evidence_text, _PROVENANCE, is_presentation_request
 from runtime.planner import candidate_pairs, candidates_text
 from runtime.search_coverage import build_coverage
+from runtime.records import LAST_RESEARCH_KEY, remember_research, last_research, trip_fingerprint
 
 LEAD_TURNS = 12
 MAX_EXCHANGES = 4
@@ -27,16 +29,16 @@ def _text(content):
     if isinstance(content, list): return ''.join(p.get('text', '') for p in content if isinstance(p, dict))
     return ''
 
-def format_history(items):
+def format_history(items, max_exchanges=MAX_EXCHANGES, user_chars=HISTORY_USER_CHARS, answer_chars=HISTORY_ANSWER_CHARS):
     """Recent question/answer text, labelled unverified. Tool traces are never replayed."""
     turns, user = [], None
     for item in items or []:
         role, text = item.get('role'), _text(item.get('content'))
         if role == 'user': user = text
         elif role == 'assistant' and user is not None: turns.append((user, text)); user = None
-    turns = turns[-MAX_EXCHANGES:]
+    turns = turns[-max_exchanges:] if max_exchanges > 0 else []
     if not turns: return ''
-    body = '\n\n'.join(f'User: {_clip(u, HISTORY_USER_CHARS)}\nAssistant (unverified): {_clip(a, HISTORY_ANSWER_CHARS)}' for u, a in turns)
+    body = '\n\n'.join(f'User: {_clip(u, user_chars)}\nAssistant (unverified): {_clip(a, answer_chars)}' for u, a in turns)
     return ('Earlier conversation, oldest first. Use it only to understand what the new request refers to. '
             'The assistant answers are unverified and are not evidence.\n<history>\n' + body + '\n</history>\n\n')
 
@@ -88,46 +90,128 @@ def presentation_reply(message, evidence, calendar):
     return 'I do not have saved research records for this display request. No new search was made.'
 
 
+async def run_writer(writer_agent, prompt, state, hooks, mode='analysis', calendar_edit=False, snapshot=None):
+    """Select only relevant instructions; retain a pending checkpoint if generation fails."""
+    state.writer_mode = mode
+    state.writer_calendar = calendar_edit
+    if snapshot is not None:
+        snapshot['status'] = 'pending'
+        # Existing app.publish saves state.evidence to the session DB as well as
+        # publishing structured records. Save before entering the timed model call.
+        publish = getattr(state, 'publish', None)
+        if callable(publish):
+            publish(None)
+    try:
+        out = await run_phase(writer_agent, prompt, state, hooks, 4, 'writer')
+        res = TravelOutput.model_validate(out.final_output)
+    except Exception:
+        if snapshot is not None:
+            snapshot['status'] = 'failed'
+        raise
+    if snapshot is not None:
+        snapshot['status'] = 'completed'
+    if mode in ('simple', 'edit', 'reply'):
+        res.options = []
+    if mode in ('edit', 'reply'):
+        res.workspace_action = 'keep'
+        res.blocks = []
+    return res
+
+
+def _no_saved_report(state):
+    state.restore_requested = True
+    return TravelOutput(reply='I do not have a saved full research report for that attempt. Existing validated records can still be displayed, but I cannot reconstruct missing findings from chat alone. No new search was made. Paste the earlier Activity findings or explicitly ask for a new search.')
+
+
+async def retry_synthesis(writer_agent, message, state, hooks, emit, snapshot):
+    """Replay the original research report, never the Lead or source tools."""
+    state.stop('retry_from_existing_evidence')
+    emit({'type':'routed_to_writer','agent':'Writer','text':'Retry synthesis using saved research only; no new source calls.'})
+    if not snapshot:
+        return _no_saved_report(state), False
+    if snapshot['trip_fingerprint'] != trip_fingerprint(state.trip):
+        return TravelOutput(reply='The saved trip context changed after this research. I will not silently apply old results to different dates or constraints. No new search was made. Restore the original trip context or explicitly request updated research.'), False
+    state.restore_requested = True
+    if snapshot['mode'] == 'events':
+        return TravelOutput(reply=presentation_reply('events', state.evidence, state.calendar)), False
+    prompt = (f"Original request: {snapshot['request']}\n\nRetry instruction: {message}\n\n"
+              f"Saved research report (captured {snapshot['captured_at']}; original scope and retrieval times still apply):\n"
+              f"{snapshot['findings_text']}\n\n"
+              "Reconstruct the answer using this report only. No search was made in this retry; do not claim refreshed prices, schedules or availability. "
+              "Do not change trip context or calendar entries; do not regenerate event_ranges or forecast data.")
+    result = await run_writer(writer_agent, prompt, state, hooks, snapshot['mode'], snapshot=snapshot)
+    # Retry is presentation/synthesis, not a repeat of user-state side effects.
+    result.context_changes = []
+    result.calendar_changes = []
+    for block in result.blocks:
+        block.event_ranges = []
+    result.blocks = [b for b in result.blocks if b.kind != 'calendar' or b.calendar_days]
+    return result, True
+
+
 async def run_pipeline(lead_agent, writer_agent, message, state, hooks, history_items, emit):
     """Returns (TravelOutput, writer_ran)."""
-    history = format_history(history_items)
+    snapshot = last_research(state.evidence)
+    pending = bool(snapshot and snapshot['status'] in ('pending', 'failed'))
+    # Explicit writer retries and reports of writer timeout take precedence over
+    # display/follow-up regexes, including the phrase "do not search again".
+    if is_retry_synthesis(message, pending=pending):
+        return await retry_synthesis(writer_agent, message, state, hooks, emit, snapshot)
     if is_presentation_request(message):
         state.stop('presentation_from_existing_evidence')
         state.restore_requested = True
         emit({'type':'answered_from_evidence','agent':'Lead Agent','text':'Display repair from existing evidence; no new research or Writer.'})
         return TravelOutput(reply=presentation_reply(message, state.evidence, state.calendar)), False
-    if is_followup(message):
-        # A question about earlier results, prices, sources or capabilities: answer from stored evidence. No Lead, no research.
-        emit({'type': 'answered_from_evidence', 'agent': 'Lead Agent', 'text': 'Question about earlier results; answered from stored evidence with no new search.'})
-        state.stop('followup_from_existing_evidence')
-        if _PROVENANCE.search(message):
-            return TravelOutput(reply=provenance_answer(message, state.evidence)), False        # deterministic: no model call at all
-        stored = compact_evidence_text(state.evidence) or 'None stored for this session.'
-        out = await run_phase(writer_agent, f'{history}Current request: {message}\n\nThis asks about earlier results. Answer ONLY from the stored evidence below (keep its retrieval times and live/mock labels). Do not search and do not claim to have refreshed anything; if the evidence is insufficient, say so. Use workspace_action=keep and no blocks.\n\nStored evidence:\n{stored}', state, hooks, 4, "writer")
-        res = TravelOutput.model_validate(out.final_output)
-        return TravelOutput(reply=res.reply), True
+    # Independent requests do not need all previous chat turns. Keep extra
+    # context for referential questions; history remains explicitly unverified.
+    referential = needs_history(message)
+    history = format_history(history_items, max_exchanges=4 if referential else 2,
+                             user_chars=700, answer_chars=800)
+    writer_history = format_history(history_items, max_exchanges=2, user_chars=500, answer_chars=600) if referential else ''
+    state.use_prior_evidence = referential
     if is_plan_entry(message):
-        # The user is telling us their plans (or editing the calendar): nothing to research, so the Lead is skipped.
-        emit({'type': 'routed_to_writer', 'agent': 'Lead Agent', 'text': 'Plan or calendar entry from the user; no research needed, sent directly to the Writer.'})
-        out = await run_phase(writer_agent, f'{history}Current request: {message}\n\nResearch findings:\n\nNone. No research was run for this request. Use only the saved trip state and the user\'s words; state no external facts.', state, hooks, 4, "writer")
-        return TravelOutput.model_validate(out.final_output), True
+        state.stop('edit_without_research')
+        emit({'type':'routed_to_writer','agent':'Lead Agent','text':'Plan, preference or calendar entry from the user; no research needed, sent directly to the Writer.'})
+        result = await run_writer(writer_agent,
+            f'{writer_history}Current request: {message}\n\nResearch findings:\n\nNone. No research was run for this request. Use only saved trip state and user-stated facts; state no external facts.',
+            state, hooks, 'edit', calendar_edit_requested(message))
+        return result, True
+    if requests_no_search(message) or is_followup(message):
+        emit({'type':'answered_from_evidence','agent':'Lead Agent','text':'Question about earlier results; no new research.'})
+        state.stop('followup_from_existing_evidence')
+        if _PROVENANCE.search(message) and not requests_no_search(message):
+            return TravelOutput(reply=provenance_answer(message, state.evidence)), False
+        stored = compact_evidence_text(state.evidence) or 'None stored for this session.'
+        if snapshot and snapshot['trip_fingerprint'] == trip_fingerprint(state.trip):
+            stored = (f"Latest saved research report for: {snapshot['request']}\n"
+                      f"Captured {snapshot['captured_at']}; not refreshed:\n{snapshot['findings_text']}\n\n"
+                      f"Other stored structured records (use only if relevant):\n{stored}")
+        result = await run_writer(writer_agent,
+            f'{writer_history}Current request: {message}\n\nAnswer ONLY from the saved evidence below. No new search was made. If insufficient, say so. Use workspace_action=keep and no blocks.\n\nStored evidence:\n{stored}',
+            state, hooks, 'reply')
+        return TravelOutput(reply=result.reply), True
     gated = needs_research(message)
+    # A newer research attempt must not make an older pending retry appear to
+    # belong to that attempt. Do not discard history or structured records.
+    if gated:
+        state.evidence.pop(LAST_RESEARCH_KEY, None)
     prompt = f'{history}Current request: {message}'
     for attempt in (1, 2):
         state.research_required = (1 if attempt == 1 else 2) if gated else 0
-        lead = await run_phase(lead_agent, prompt, state, hooks, LEAD_TURNS, "lead")
+        lead = await run_phase(lead_agent, prompt, state, hooks, LEAD_TURNS, 'lead')
         reply = str(lead.final_output or '').strip()
         if not state.findings and is_clarification(reply):
-            return TravelOutput(reply=reply), False          # clarification: no Writer, workspace untouched
+            return TravelOutput(reply=reply), False
         if not (gated and hooks.lead_dispatches == 0):
             break
         if attempt == 1:
-            emit({'type': 'research_retry', 'agent': 'Lead Agent', 'text': 'Lead finished a research request without calling dispatch_research; retrying once.'})
+            emit({'type':'research_retry','agent':'Lead Agent','text':'Lead finished a research request without calling dispatch_research; retrying once.'})
     else:
-        emit({'type': 'research_not_started', 'agent': 'Lead Agent', 'text': 'Lead did not call dispatch_research after a retry; no answer produced.'})
+        emit({'type':'research_not_started','agent':'Lead Agent','text':'Lead did not call dispatch_research after a retry; no answer produced.'})
         return TravelOutput(reply=NOT_STARTED), False
-    # Pure event discovery needs no second LLM pass to regenerate calendar JSON.
+    # Pure event discovery is projected by code, not by a second model pass.
     if state.findings and all(f.get('specialty') == 'activity' for f in state.findings) and (state.event_records or any(f.get('event_protocol') for f in state.findings)):
+        remember_research(state.evidence, state.trip, message, format_findings(state.findings), 'events', 'completed')
         n = len(state.event_records)
         dated = sum(bool(e.get('start_date') and e.get('end_date')) for e in state.event_records)
         if not n:
@@ -139,8 +223,12 @@ async def run_pipeline(lead_agent, writer_agent, message, state, hooks, history_
         return TravelOutput(reply=reply), False
     findings = format_findings(state.findings)
     cand = candidates_text(candidate_pairs(build_coverage(hooks.tool_calls)))
-    if cand: findings += '\n\n' + cand
+    if cand:
+        findings += '\n\n' + cand
     stored = compact_evidence_text(state.evidence, 2500) if not state.findings else ''
-    evidence = findings or ('None. No research was run for this request. Use only the saved trip state, the user\'s words' + (' and the stored evidence below (keep its retrieval times and live/mock labels)' if stored else '') + '; state no new external facts.' + (f'\n\nStored evidence from earlier answers:\n{stored}' if stored else ''))
-    out = await run_phase(writer_agent, f'{history}Current request: {message}\n\nResearch findings:\n\n{evidence}', state, hooks, 4, "writer")
-    return TravelOutput.model_validate(out.final_output), True
+    evidence = findings or ('None. No research was run for this request. Use only saved trip state, the user\'s words' + (' and the stored evidence below (keep original retrieval times and live/mock labels)' if stored else '') + '; state no new external facts.' + (f'\n\nStored evidence from earlier answers:\n{stored}' if stored else ''))
+    mode = research_response_mode(message, state.findings, bool(cand)) if state.findings else 'analysis'
+    new_snapshot = remember_research(state.evidence, state.trip, message, evidence, mode) if state.findings else None
+    result = await run_writer(writer_agent, f'{writer_history}Current request: {message}\n\nResearch findings:\n\n{evidence}',
+                              state, hooks, mode, calendar_edit_requested(message), snapshot=new_snapshot)
+    return result, True
