@@ -218,7 +218,11 @@ Plan research, call dispatch_research, review results, stop. The Writer answers.
 
 # Coordination
 - Your only tool is dispatch_research. Send ONE batch of 1–3 independent, self-contained tasks per round (parallel in code). Include relevant location, dates, constraints, preferences, bookings and already-known facts, never private identifiers. Researchers do not automatically see chat history.
-- For flexible trips, shortlist feasible date pairs with free statistics or the flight calendar; only request complete detailed round trips and the relevant exact hotel stays. Avoid redundant tasks and incomplete outbound-only comparisons.
+- For flexible travel periods, choose research tools based on the factors requested in the current user message, not every preference in the saved trip context.
+- For questions about crowds, public holidays, weather, or historical seasonality, assign research to Conditions. Reuse relevant existing evidence first.
+- Do not request live flight or hotel searches unless prices, availability, or specific booking options are requested or essential to the current question.
+- A flexible travel window alone is not a reason to search flight calendars.
+- For requested flight price comparisons across flexible dates, use the flight calendar to shortlist feasible date pairs before detailed searches. Avoid redundant tasks and incomplete round-trip comparisons.
 - Check statuses, unresolved, further_research, blocked_tools and live budget. Unknown or failed results stay unknown. A second round is allowed ONLY if a specific unresolved gap materially affects the decision, a suitable source exists, budget remains and useful new evidence is likely; pass unresolved_gap and prior findings. Otherwise DONE. Do not treat safety limits as targets or retry failed paid calls.
 - Stop when enough evidence exists, uncertainty can be disclosed, more search would duplicate results, the source/budget is unavailable, information is unpublished, or user input is needed.
 '''
