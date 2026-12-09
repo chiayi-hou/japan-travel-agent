@@ -109,161 +109,229 @@ I prefer staying at the same hotel unless switching hotels saves more than NT$3,
 
 *(These are the travel dates and preferences I used for my own testing and reflect my personal travel needs. Feel free to try other dates, destinations, or preferences that better fit your interests. If you follow the walkthrough below, keep the example dates so that the later prompts remain consistent.)*
 
-The three tasks below are designed to demonstrate the main features without requiring SerpApi flight searches or Apify hotel price searches. They can be completed in the same conversation, in order. Live results and model responses may vary, so the examples are not exact-answer requirements.
+The following three tasks provide a quick walkthrough of the agent's core features. They are designed to minimize runtime and do not require live flight searches, hotel price searches, or external web research. The tasks can be completed in the same conversation in order.
 
-### Task 1: Choose a travel period using historical data
+Additional tasks are provided afterward for those who would like to explore more of the agent's capabilities.
 
-**Goal:** Compare possible travel periods using historical tourism demand, accommodation prices, public holidays, and weather.
+### Task 1: Check public holidays within the travel window
 
-**Step 1.** Send:
+**Goal:** Demonstrate context awareness, research delegation, and Text2SQL.
 
-```text
-Given my flexible time period, based on historical accommodation statistics and public holidays, when would be a good time to travel to avoid too many tourists or public holidays?
+Send:
+
+```
+Are there any Japanese public holidays within my flexible travel period? Please use the local holiday database only.
 ```
 
-**What you should see:** The agent should use the saved flexible window and trip length requirements to suggest feasible travel periods. It should distinguish historical accommodation demand from exact daily crowd levels. In Activity, look for the Conditions Agent and Text2SQL research.
+**What you should see:** The agent should use the travel dates saved during the initial setup to identify relevant Japanese public holidays without asking you to enter the dates again.
 
-In my December 7, 2026 test, the agent suggested January 12–17, 2027 and December 25–30, 2026 as candidate periods. The January period follows the Coming of Age Day holiday weekend. These are candidate recommendations, not a verified ranking of daily crowd levels. The original test also included Google Search research on year-end closures.
+Open the Activity tab to inspect the research delegation, SQL queries, and execution metrics.
 
-**Step 2.** Send:
+### Task 2: Compare historical accommodation prices and occupancy rates
 
-```text
-Historically, how do accommodation prices and room occupancy rates compare between December and January? Please use historical data only and visualize the comparison using charts or a table.
+**Goal:** Demonstrate historical data analysis, structured output, and Workspace visualization.
+
+Send:
+
+```
+Historically, how do accommodation prices and room occupancy rates compare between December and January? Please use historical data only and display the comparison as a table in the Workspace. Do not search for live hotel prices.
 ```
 
-**What you should see:** Historical Insights should contain a comparison of nationwide monthly accommodation price indices and Tokyo accommodation statistics, with the data period and relevant limitations. No live hotel quotes are needed for this question.
+**What you should see:** A comparison table in Historical Insights showing nationwide historical accommodation price indices and Tokyo room occupancy rates, along with the reference period and relevant data limitations.
 
-Example figures displayed during my original test (2023–2025 reference period; monthly data):
+Example figures from my original testing using the 2023–2025 reference period:
 
 | Metric | December | January |
 | --- | ---: | ---: |
 | National accommodation CPI | 157.3 | 133.9 |
 | Relative price index | 104.4 | 88.3 |
 | Tokyo room occupancy rate (reported range) | 76.6–78.2% | 61.9–71.1% |
-| Tokyo guest nights (reported range) | 9.8–10.2 million | 7.0–8.5 million |
 
-These are example values from the earlier agent output, not independently recalculated figures. Monthly data cannot distinguish prices or demand in late December from other dates in December, or early January from other dates in January. The price index is nationwide, not Tokyo-specific.
+These are example values from previous agent responses, not independently recalculated figures. Results may vary depending on the selected reference period and aggregation method.
 
-**Step 3.** Send:
+Monthly accommodation statistics cannot determine exact hotel prices or crowd levels on specific dates. The historical accommodation price index is nationwide rather than Tokyo-specific.
 
-```text
-How does the historical weather compare between December 25-30, 2026 and January 12-17, 2027 in Tokyo?
-```
+### Task 3: Update trip context and manage the Calendar
 
-**What you should see:** Historical weather statistics for the requested periods, such as temperature and precipitation frequency, and a discussion of the trade-offs. These are historical observations, not forecasts. The agent should not assume that a future trip will experience the historical average weather.
-
-### Task 2: Refine your trip and research airport transportation
-
-**Goal:** Demonstrate context-aware planning, calendar updates, transportation research, and editable preferences.
+**Goal:** Demonstrate context memory, user-controlled updates, and calendar management.
 
 **Step 1.** Send:
 
-```text
-Okay, then let's plan our trip for December 25-30, 2026. Can you add this to my plan?
+```
+I prefer staying in Ikebukuro, but I am willing to stay elsewhere if airport transportation is more convenient. Please save this preference. No research is needed.
 ```
 
-**What you should see:** A trip entry covering December 25–30 on the Calendar, with the travel dates also reflected in the plan or proposed context update. Apply the update if prompted. No external research is necessary just to record these dates.
-
-My original test successfully added the Tokyo trip to the Calendar. The agent noted that reservations and transportation had not yet been verified.
+Review the proposed context change and click **Apply changes** if prompted. Open Nice to Have in the left sidebar to check that the new preference has been added without removing existing preferences.
 
 **Step 2.** Send:
 
-```text
-Can you help me find some hotels that have a direct bus from the airport? It would be better if they are in Ikebukuro, but any other place is fine as well. Please research airport transportation only; do not search hotel prices or availability.
+```
+I have decided to travel from December 25 to December 30, 2026. Please update my travel dates and add this trip to my calendar. No research is needed.
 ```
 
-**What you should see:** A grounded transportation answer with candidate hotels or nearby bus terminals, relevant airports, and source links. The agent should distinguish a bus stopping at the hotel from one stopping at a nearby station or terminal, and indicate whether the schedule for your dates has been verified. This request should not need Apify hotel price searches.
-
-My original research identified Hotel Metropolitan Tokyo Ikebukuro and Sunshine City Prince Hotel / Sunshine City Bus Terminal as candidates for airport limousine bus access. The original Writer timed out after the research stage, so these are examples of retrieved research findings rather than a successfully completed final recommendation. Actual service, direction, and schedule should be checked against the operator's information.
+Review and apply the proposed changes if prompted.
 
 **Step 3.** Send:
 
-```text
-I prefer staying in Ikebukuro, but I am willing to stay elsewhere if airport transportation is more convenient. Please save this preference.
+```
+Please add my concert on December 29, 2026 to my calendar. No research is needed.
 ```
 
-Review the suggested context change and click **Apply changes** if shown. Open **Nice to Have** in the left sidebar and check that the new preference has been included without removing the previous preferences. You can also edit or remove it manually and save the changes.
+**What you should see:** The updated trip context, a trip entry covering December 25–30, and a personal concert entry on December 29 in the Calendar.
 
-**What you should see:** An updated preference that the agent can use in future requests. No new price comparison is required for this step.
+The concert is a user-provided plan rather than an externally verified event.
 
-### Task 3: Discover personalized activities and explore the Calendar
+Refresh the page to observe how the trip context, conversation, and calendar entries are preserved in the same browser.
 
-**Goal:** Demonstrate specialized anime event research, source-supported event dates, and Calendar integration.
+## Other Tasks to Try
 
-**Step 1.** With the December 25–30 trip still saved, send:
+The following tasks demonstrate more complete travel decision scenarios. They are optional and may require longer execution times because they involve additional research, external data sources, or multiple research agents.
 
-```text
-During my trip, are there any ちいかわ pop-up stores, events or activities?
+You can complete these tasks individually rather than following all of them in order. Check that your saved travel dates match the scenario before starting each task.
+
+### Task A: Choose a travel period based on historical data and personal preferences
+
+**Goal:** Demonstrate how the agent combines historical data, public holidays, weather, and user preferences to support travel decisions.
+
+For this task, set the travel window back to December 25, 2026 through January 17, 2027 if you have already completed Task 3.
+
+**Step 1.** Send:
+
+```
+Given my flexible travel period and preferred trip length, when would be a good time to travel to avoid peak tourist periods and Japanese public holidays? Please use historical accommodation statistics and the local holiday database only. Do not search for flights or hotel prices.
 ```
 
-**What you should see:** The Activity Agent searches Collabo Cafe using the supplied Japanese keyword. Relevant in-person events that pass source validation should appear in Announced Events. Events with supported dates should also appear on the Calendar.
+**What you should see:** Suggested travel periods based on historical tourism demand and public holidays, while respecting the saved trip length requirements.
+
+In my December 7, 2026 test, the agent suggested January 12–17, 2027 and December 25–30, 2026 as candidate periods. The January period follows the Coming of Age Day holiday weekend. These are candidate recommendations rather than a verified ranking of daily crowd levels.
+
+**Step 2.** Send:
+
+```
+How does the historical weather in Tokyo compare between December 25–30 and January 12–17? Please compare historical temperature and precipitation statistics using a table or chart. Do not search for flights or hotels.
+```
+
+**What you should see:** Historical weather statistics for the two periods and a discussion of their differences. Historical weather observations should be clearly distinguished from actual weather forecasts for the upcoming trip.
+
+**Step 3.** Send:
+
+```
+Based on the historical accommodation statistics, public holidays, and weather information you have already collected, which travel period would you recommend given my preferences? Please reuse the existing research results without performing new searches.
+```
+
+**What you should see:** A recommendation that considers the saved preferences and explains the trade-offs between the candidate periods. The agent should acknowledge any unavailable information rather than claiming that one period is definitively optimal.
+
+### Task B: Research airport transportation and refine hotel preferences
+
+**Goal:** Demonstrate transportation research, grounded information, and preference-based decision support.
+
+**Step 1.** Send:
+
+```
+Can you help me find hotels in Ikebukuro that have direct airport limousine bus service from Haneda or Narita Airport? Please research transportation access only. Do not search for hotel prices or room availability.
+```
+
+**What you should see:** Candidate hotels with airport bus access, relevant airports, and supporting source links.
+
+The agent should distinguish a bus stopping directly at the hotel from one stopping at a nearby station or bus terminal. It should also indicate whether service for the specific travel dates has been verified.
+
+My original research identified Hotel Metropolitan Tokyo Ikebukuro and Sunshine City Prince Hotel / Sunshine City Bus Terminal as candidates. Actual service, direction, and schedules should be checked against the operator's information.
+
+**Step 2.** Send:
+
+```
+Are there also hotels in Shinjuku with direct airport limousine bus access? Please find up to three examples and compare their transportation convenience with the Ikebukuro hotels you already found. Do not search for room rates or availability.
+```
+
+**What you should see:** A comparison of airport transportation options in Ikebukuro and Shinjuku, including relevant differences in hotel accessibility.
+
+**Step 3.** Send:
+
+```
+Based on the transportation information you already collected and my saved preferences, what are the trade-offs between staying in Ikebukuro and Shinjuku? No additional research is needed.
+```
+
+**What you should see:** A personalized comparison based on previously collected evidence and saved preferences, without automatically performing additional hotel or transportation searches.
+
+### Task C: Discover personalized anime events and explore the Calendar
+
+**Goal:** Demonstrate specialized activity research, source-supported event information, and Calendar integration.
+
+For this task, use December 25–30, 2026 as the saved travel period.
+
+**Step 1.** Send:
+
+```
+During my trip, are there any ちいかわ pop-up stores, collaboration cafes, or other in-person events in Tokyo? Please use Collabo Cafe as the discovery source.
+```
+
+**What you should see:** The Activity Agent searches Collabo Cafe using the supplied Japanese keyword. Relevant events that pass source validation should appear in Announced Events. Events with supported dates should also appear on the Calendar.
 
 Example result from my December 7, 2026 test:
 
 - Event: Chiikawa Pocket POP UP STORE in Seibu Ikebukuro Main Store
 - Venue: 西武池袋本店 (Tokyo/Ikebukuro)
 - Announced period: December 19, 2026 – January 17, 2027
-- Available links in the test: event article, reservation, two X/Twitter links, and official website.
+- Available links in the test: event article, reservation information, X/Twitter posts, and official website.
 
-The agent reported one relevant event record with source-supported dates. It also explained that reservation availability was not verified and that the search was not exhaustive. Event listings may change, and an empty result does not mean that no events exist.
+The agent reported one relevant event record with source-supported dates. Reservation availability was not verified, and the search was not exhaustive. Event listings may change, and an empty result does not necessarily mean that no events exist.
 
-**Step 2.** Click December 25 or another date within the trip on the Calendar. Inspect the overlapping trip entry and event. Open a relevant source or reservation link from the event details if desired.
+**Step 2.** Click December 25 or another date within the trip on the Calendar. Inspect the overlapping trip entry, personal plans, and any researched events. Open the relevant source or reservation links if available.
 
 **Step 3.** Send:
 
-```text
-Please add my concert on December 29, 2026 to my calendar. No research is needed.
+```
+Can you summarize the admission and reservation information for the ちいかわ events you already found? Please reuse the existing research results without performing a new search.
 ```
 
-**What you should see:** A personal concert entry on December 29 alongside the trip and any overlapping researched event. This is a user-provided plan, not a verified event listing. You can subsequently ask the agent to remove the personal concert entry or use the undo control if available.
+**What you should see:** A summary of previously retrieved event information, including reservation requirements and relevant links when available. Information that was not confirmed during the original research should remain unverified.
 
-## Other Functions / Tasks to Test
+## Other Functions to Try
 
-These are additional exploration options rather than required grading steps.
-
-### Additional tasks without flight or hotel price APIs
+The following table provides additional examples for exploring individual functions of the website. These examples are independent of the main testing walkthrough.
 
 | Function | Example prompt or action | Expected behavior |
 | --- | --- | --- |
-| Historical weather for a fixed trip | How would the weather be like during my trip? | Use the saved dates and destination to return historical temperature and precipitation statistics. In my original test, the agent reported an average high of 10.6°C and low of 1.4°C for December 25–30 in Tokyo. |
-| Forecast availability | Is the weather prediction report for my trip available, or is it not out yet? | Explain whether the dates are within the available forecast window; do not substitute historical statistics for an unavailable forecast. |
-| Regional historical comparison | Compare historical accommodation demand and room occupancy in Tokyo and Osaka in December. Please visualize the results. | Compare prefecture-level monthly statistics; do not claim neighborhood-level historical data. |
+| Historical weather for a fixed trip | What is the weather historically like during my trip? Please use historical weather data only. | Use the saved dates and destination to return historical temperature and precipitation statistics. |
+| Forecast availability | Is the weather forecast for my trip available yet? | Explain whether the dates are within the available forecast window. Do not substitute historical statistics for an unavailable forecast. |
+| Regional historical comparison | Compare historical accommodation demand and room occupancy rates in Tokyo and Osaka in December using the local database. Please visualize the results in a table. | Compare prefecture-level monthly statistics without claiming neighborhood-level historical data. |
+| Historical price trends | Which months are historically more affordable for accommodation in Japan? Please use the historical accommodation price index only. | Analyze nationwide historical accommodation price trends without requesting live hotel quotes. |
 | Re-display previous results | Can you show me the events you already found without performing a new search? | Reuse saved event records without refreshing external sources. |
+| Research provenance | Where did the accommodation statistics in your previous answer come from? No new research is needed. | Explain the data source, reference period, geographic coverage, and relevant limitations. |
 | Preference editing | Open Nice to Have, edit a previously entered preference, and save. | Update the saved trip context without initiating research. |
-| Workspace cleanup | Hover over a dismissible generated table or section, click ×, then restore it. | Hide and restore display content without deleting the underlying evidence. |
-| Writer recovery (if a request times out during writing) | Retry the Writer using the previous research findings. Do not perform any new searches. | With a saved research snapshot for the current trip, retry synthesis without new research. If the evidence is missing or the trip has changed, report the limitation. |
+| Calendar management | Please remove my personal concert entry on December 29 from the calendar. No research is needed. | Remove the specified personal calendar entry without removing unrelated events. |
+| Workspace cleanup | Hover over a dismissible generated table or section, click ×, and then restore it. | Hide and restore display content without deleting the underlying research evidence. |
+| Activity inspection | Open the Activity tab after completing a research request. | Inspect task assignments, tool calls, model calls, token usage, runtime, and research budget information. |
+| Writer recovery | If a request times out during writing, send: Retry the Writer using the previous research findings. Do not perform any new searches. | Retry synthesis using the saved research snapshot when available. Report the limitation if the evidence is missing or the trip has changed. |
+| Session persistence | Refresh the page after updating the trip or generating research results. | Observe how the saved trip context, conversation, and Workspace content persist in the same browser. |
 
-### Optional live flight and hotel research
+## Optional Live Flight and Hotel Research
 
-**Please treat this section as optional.** SerpApi and Apify have limited API quotas. The three main tasks do not require these services. To conserve requests, choose only one of the following live-search examples if you wish to explore this feature. Do not repeatedly refresh searches just to obtain a particular price.
+**Please treat this section as optional.**
+
+Live flight and hotel searches depend on external services with limited API quotas, including SerpApi and Apify. These searches may take longer than the main testing tasks and may occasionally fail because of provider errors, unavailable results, or research budget restrictions.
+
+To conserve API usage, please choose only one of the following live-search examples if you wish to explore these features. Do not repeatedly refresh searches just to obtain a particular price.
 
 | Function | Example prompt |
 | --- | --- |
-| Fixed-date flight search | Find nonstop round-trip flights from Taipei to Tokyo for December 25–30, 2026. I prefer arriving in Japan early and leaving Japan late. |
-| Flexible-date flight comparison | Compare round-trip flight prices for December 25–30, 2026 and January 12–17, 2027. Use the flight calendar to shortlist dates before detailed searches. |
-| Hotel price comparison across dates | Compare live hotel prices in Tokyo for December 25–30, 2026 and January 6–11, 2027. Limit the search to these two stay periods. |
+| Fixed-date flight search | Find nonstop round-trip flights from Taipei to Tokyo for December 25–30, 2026. I prefer arriving in Japan early and leaving Japan late. Please retrieve both outbound and return options for at least one complete round-trip itinerary before searching additional options. |
+| Flexible-date flight search | Find promising round-trip travel dates within my flexible travel window using the flight calendar. Please limit detailed flight searches to at most two date pairs, completing the outbound and return search for one pair before starting another. |
+| Flight price comparison across selected dates | Compare nonstop round-trip flight prices for December 25–30, 2026 and January 12–17, 2027. Complete the first round-trip search before starting the second, and only search the second pair if sufficient budget remains. |
+| Specific hotel price search | Find room rates for Hotel Metropolitan Tokyo Ikebukuro for December 25–30, 2026 for one adult. Please verify that the result is the Ikebukuro property. |
+| Hotel price comparison across dates | Compare live room rates for the same hotel in Ikebukuro for December 25–30, 2026 and January 6–11, 2027. Limit the search to one property and these two stay periods. |
 | Hotel price comparison across neighborhoods | Compare hotel prices in Ikebukuro and Shinjuku for December 25–30, 2026. Search up to three hotels per area, with one search per area. |
 
-**What you should see:** Flight or Hotel Results, relevant comparisons, retrieval timestamps, and Search Coverage. Prices and availability depend on the providers, and a search may return no usable price or be blocked by a quota. Neighborhood hotel searches compare retrieved samples, not all hotels in either area.
+**What you should see:** Depending on the request and available results, the Workspace may display Flight Results, Hotel Results, price comparisons, retrieval timestamps, and Search Coverage.
+
+The agent should distinguish complete round-trip prices from preliminary outbound selection quotes and should not add two round-trip quotes together. Hotel prices should retain their reported pricing basis, and the agent should verify that a specific property matches the requested hotel and location.
+
+Search Coverage indicates which dates or properties have been searched, which searches failed, and which searches were blocked by research limits. A blocked or failed search does not mean that flights or hotel rooms are unavailable.
 
 Example flight results from my original test for December 25–30 included a retrieved round-trip reference fare of USD 368 and selected round-trip return options starting at USD 368. The alternative January period was not fully searched due to a budget restriction. These are not one-way fares or guaranteed current prices.
 
-Example hotel results from my original test:
+All live prices are subject to change. The agent is a decision-support tool and does not purchase flights, reserve hotel rooms, or make other bookings on behalf of the user.
 
-| Hotel | Dec 25–30 | Jan 6–11 |
-| --- | ---: | ---: |
-| Super Hotel Premier Tokyo Station Yaesu | 30,400 JPY | 18,050 JPY |
-| APA Hotel & Resort Nishi-Shinjuku-Gochome-Eki Tower | 19,170 JPY | 10,710 JPY |
-
-The price basis (per night, person, room, or stay) was not confirmed by the provider, so these figures should not be used as confirmed total accommodation costs.
-
-After a live search, try the follow-up below without making another API request:
-
-```text
-Are these prices real-time quotes or estimates? Please explain without searching again.
-```
-
-The agent should explain the source, original retrieval status, known price basis, and any limitations rather than refreshing the prices.
 
 ## Agentic AI Concepts and Implementation
 
