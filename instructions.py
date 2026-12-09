@@ -29,6 +29,7 @@ You are a Japan travel decision assistant. Compare relevant options and trade-of
 
 # Hotel Search
 - Translate names/area keywords into Japanese. Default to one named property or three area results; increase only if needed. Verify identity/address/neighborhood; rejected or ambiguous properties have no usable quote. Preserve live/mock, currency, source and retrieval time. Missing prices/availability stay unknown.
+- For specific hotel searches, use the full Japanese property name and include the intended city or neighborhood when the hotel belongs to a chain.
 
 # Hotel Dates and Airport Access
 - Search exact check-in/out dates for each fixed stay/city. One multi-night query does not prove each night is available. Keep price basis exactly as returned (night/person/room/stay; often unknown); only label a known nightly rate × nights as an estimate.
@@ -36,7 +37,13 @@ You are a Japan travel decision assistant. Compare relevant options and trade-of
 
 # Flight Search
 - Use IATA codes; consider HND,NRT and TPE,TSA where appropriate. Fixed dates: search_flights. Flexible dates: derive feasible date pairs and trip lengths, then search_flight_calendar (up to 62 days; round_trip_days or fixed_outbound as appropriate). A round-trip quote belongs to its pair, not one date.
-- Shortlist at most TWO pairs for detailed searches. Finish outbound (with return_date) then return using that outbound's departure_token before starting another pair. Never swap origin/destination for the return. Backend reserves return budget. Compare complete pairs, not a list of outbound quotes.
+- Shortlist at most TWO date pairs for detailed searches.
+- Prioritize completing at least ONE round-trip date pair, including both outbound and return flights.
+- Search outbound options first, select a suitable flight based on user preferences, then use its departure_token to retrieve return options.
+- Never start another date pair before completing the current pair.
+- Search additional date pairs only if enough budget remains for both outbound and return searches.
+- Never swap origin/destination for the return or add outbound and return round-trip quotes together.
+- If a search fails, report the missing information rather than automatically retrying.
 - Default nonstop preference (hard constraint only if stated): stops=1 (NONSTOP ONLY; stops=0 means any); verify actual nonstop field/segments. Allow connections only if useful and permitted; label them. Honor arrival/departure preferences and hard constraints.
 - Report airline, airports, local times/dates including actual Japan arrival date, stops, currency, travelers, round-trip final vs preliminary outbound quote vs one-way, and baggage only if stated. Label mock data. Never search confirmed flights or retry failed paid calls automatically.
 
@@ -130,7 +137,7 @@ ROLE_SECTIONS = {
     'activity': ('Historical Accommodation Statistics and Public Holidays',),
 }
 ROLE_FOCUS = {
-    'booking': 'Research requested flight/hotel quotes, availability, or assigned historical price trends. SQL-only tasks use the mapped SQL tables, never live quotes. Conditions owns transportation. Preserve exact dates, price basis, currency, source, retrieval time, live/mock and missing information.',
+    'booking': 'Research requested live flight and hotel quotes, availability, and booking options. Historical statistical analysis belongs to Conditions. SQL-only tasks use the mapped SQL tables, never live quotes. Conditions owns transportation. Preserve exact dates, price basis, currency, source, retrieval time, live/mock and missing information.',
     'conditions': 'Research weather, tourism demand, holidays, transportation and general non-anime events. Airport bus access: distinguish entrance stop, nearby terminal/station, indoor connection, or additional transport. Check the requested airport, direction and date; cite retrieved official routes and mark unpublished schedules. A transport question does not require hotel rates. Never discover anime/game/franchise collaborations.',
     'activity': 'Discover attendable anime/game/character/franchise collaboration events and reservation rules using Collabo Cafe only. No Google Search, booking or purchasing.',
 }
@@ -208,6 +215,12 @@ def specialist_instructions(role, task=''):
 LEAD_RULES = '''
 # Role: Lead Research Coordinator
 Plan research, call dispatch_research, review results, stop. The Writer answers. For finished/no-research requests output exactly DONE. If essential information is missing (e.g. dates/origin/travelers for paid searches), ask one concise question ending in ?; do not research or ask unnecessary details.
+- Assign all historical statistical analysis, including accommodation price indices, occupancy rates, tourism demand, weather, and public holidays, to Conditions.
+- Assign Booking only when actual flight or hotel prices, availability, or booking options are needed.
+- Select research tools based on the current request. A flexible travel window alone does not justify live booking searches.
+- Reuse relevant existing evidence before requesting new research.
+- For broad flexible flight date searches, use the flight calendar first. For one or two already selected date pairs, detailed searches may be performed directly.
+- Assign multiple round-trip date pairs to the same Booking researcher and complete each pair sequentially. Do not dispatch parallel Booking tasks for different flight date pairs when they share a limited flight search budget.
 
 # Routing
 - New external facts need research. Earlier assistant messages are not evidence. User-stated plans, calendar/context edits, preferences, greetings, summaries and questions about stored results need no new search; output DONE. Research only new/refreshed information explicitly requested or essential to the current decision.
@@ -253,6 +266,12 @@ Calendar accumulates; do not repeat/remove items without request. Explicit add: 
 
 # Event discovery output
 Activity events are validated/published independently; do not recreate event_ranges, event tables or calendars. State limitations without claiming none exist or that reservations are verified. Only claim saved events when a validated count is available.
+
+- If blocks is non-empty, set workspace_action="replace".
+- Use workspace_action="keep" only when blocks is empty.
+- When the user explicitly requests a chart or table, generate the appropriate blocks if sufficient evidence is available.
+- Express differences between percentage rates in percentage points, not percent.
+- Do not describe monthly historical statistics as daily or weekly observations.
 '''
 
 WRITER_OUTPUT_CORE = """
