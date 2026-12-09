@@ -96,8 +96,22 @@ def _request(p):
         data=r.json()
     except requests.RequestException:
         raise ValueError('SerpApi network request failed; no automatic retry.') from None
-    if not isinstance(data,dict) or data.get('error') or data.get('search_metadata',{}).get('status') in ('Error','Processing'):
-        raise ValueError('SerpApi did not return a successful result; no automatic retry.')
+    if not isinstance(data, dict):
+        raise ValueError(
+            'SerpApi returned an invalid response.'
+        )
+
+    if data.get('error'):
+        error = str(data['error']).replace(key, '[redacted]')
+        raise ValueError(
+            f'SerpApi error: {error[:300]}; no automatic retry.'
+        )
+
+    if data.get('search_metadata', {}).get('status') in ('Error', 'Processing'):
+        status = data.get('search_metadata', {}).get('status')
+        raise ValueError(
+            f'SerpApi search status: {status}; no automatic retry.'
+        )
     # Store only necessary response fields; never cache request credentials or metadata URLs.
     data={k:data[k] for k in ('prices','best_flights','other_flights') if k in data}
     ts=time.time()

@@ -182,9 +182,9 @@ class ResearchState:
         if remaining < 2 + owed:
             return (f'Flight detail budget is reserved for return legs of {owed} round trip(s) already started. Do not search another '
                     'outbound; fetch the return options (departure_token) for the shortlisted outbound, or report the limitation.')
-        if self.flight_pairs and self.paid_counts.get('search_flight_calendar', 0) == 0:
-            return ('A second date pair needs calendar evidence first: run search_flight_calendar for the flexible window, '
-                    'then detail only the shortlisted pairs.')
+        if len(self.flight_pairs) >= 2 and self.paid_counts.get('search_flight_calendar', 0) == 0:
+            return ('Additional date pairs need calendar evidence first. '
+                    'Use the existing detailed results or shortlist dates using the flight calendar.')
         self.open_outbounds[pair] = True
         self.flight_pairs.append(pair)
         return None
