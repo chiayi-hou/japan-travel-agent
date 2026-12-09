@@ -372,7 +372,7 @@ function wxText(d){const w=wmo(d.weather_code),parts=[];if(w)parts.push(w.text);
 const COV_STATUS={ok:'Priced',no_results:'No usable price',error:'Error',budget_exceeded:'Budget reached',no_match:'No matching property',ambiguous:'Ambiguous property'};
 const fmtPrice=(v,c)=>Number.isFinite(v)?`${Math.round(v).toLocaleString('en')} ${c||''}`.trim():'—';
 function ingestCoverage(list){for(const e of list||[]){if(!e||!e.kind)continue;const key=hash(JSON.stringify([e.kind,e.route,e.keyword,e.range_start,e.range_end,e.outbound,e.return,e.check_in,e.check_out,e.search_type,e.status,e.retrieved_at]));
-  if(state.coverage.some(x=>x.key===key))continue;state.coverage.push({...e,key,id:undefined});}
+  if(state.coverage.some(x=>x.key===key))continue;state.coverage.push({...e,key,id:undefined,req:state.reqNo});}
   if(state.coverage.length>80)state.coverage=state.coverage.slice(-80);}
 function dateRange(a,b){const out=[];if(!isDateStr(a)||!isDateStr(b)||a>b)return out;const d=new Date(a+'T00:00:00Z');for(let n=0;n<70&&d.toISOString().slice(0,10)<=b;n++){out.push(d.toISOString().slice(0,10));d.setUTCDate(d.getUTCDate()+1);}return out;}
 // date -> {marks:{priced,noquote,failed}, combos:[...]}; a round-trip price stays attached to its (outbound, return) pair.
@@ -386,7 +386,10 @@ function coverageIndex(){const idx={},span={min:'',max:''};const at=d=>idx[d]||(
       [e.outbound,e.return].filter(Boolean).forEach(note);
       if(e.status==='ok'){at(e.outbound).dep.push(c);if(e.return)at(e.return).ret.push(c);}else{const k=e.status==='no_results'?'noquote':e.status==='budget_exceeded'?'budget':'failed';at(e.outbound)[k].push({kind:'detail',route:e.route,status:e.status,why:e.limitations});if(e.return)at(e.return)[k].push({kind:'detail',route:e.route,status:e.status,why:e.limitations});}}}
   return {idx,span};}
-function coverageTable(){const rows=state.coverage;const box=el('details','coverage');box.append(el('summary','',`Search coverage (${rows.length} search${rows.length===1?'':'es'} run)`));
+function coverageBatchTable(rows, title, open=false){
+    const box=el('details','coverage coverage-batch');
+    box.open=open;
+    box.append(el('summary','',title));
   box.append(el('p','muted','Built from the actual tool calls. A searched date is not a verified price; a round-trip price belongs to its date pair. Dates not listed here were never searched.'));
   const wrap=el('div','table-wrap'),t=el('table'),head=el('thead'),hr=el('tr');['Type','What was searched','Dates','Result','Mode','Retrieved','Limits'].forEach(h=>hr.append(el('th','',h)));head.append(hr);t.append(head);const body=el('tbody');
   rows.forEach(e=>{const tr=el('tr');const what=e.kind==='hotel'?`${e.keyword||'hotel'}`:`${e.route||''}`;
@@ -398,6 +401,81 @@ function coverageTable(){const rows=state.coverage;const box=el('details','cover
   const cals=rows.filter(e=>e.kind==='flight_calendar'&&e.status==='ok'&&(e.combos||[]).length);if(cals.length){const d=el('details','coverage-pairs');d.append(el('summary','','Date pairs quoted (round trip, per pair)'));const pw=el('div','table-wrap'),pt=el('table'),ph=el('thead'),pr=el('tr');['Depart','Return','Price','Route','Mode'].forEach(h=>pr.append(el('th','',h)));ph.append(pr);pt.append(ph);const pb=el('tbody');
     cals.forEach(e=>(e.combos||[]).forEach(c=>{const tr=el('tr');[c.outbound,c.return||'one-way',fmtPrice(c.price,c.currency)+(c.return?' round trip':' one-way'),e.route,e.mode||'—'].forEach(v=>tr.append(el('td','',v)));pb.append(tr);}));pt.append(pb);pw.append(pt);d.append(pw);box.append(d);}
   return box;}
+  function coverageTable(){
+    const rows = state.coverage;
+    const box = el('details', 'coverage');
+
+    box.open = true;
+
+    box.append(
+        el('summary', '',
+            `Search Coverage (${rows.length} searches)`
+        )
+    );
+
+    const categories = [
+        {
+            title: 'Flight Search Coverage',
+            rows: rows.filter(e =>
+                e.kind === 'flight_calendar' ||
+                e.kind === 'flight_detail'
+            )
+        },
+        {
+            title: 'Hotel Search Coverage',
+            rows: rows.filter(e =>
+                e.kind === 'hotel'
+            )
+        }
+    ];
+
+    categories.forEach(category => {
+        if(!category.rows.length) return;
+
+        const section = el(
+            'details', 'coverage-category'
+        );
+
+        section.open = true;
+
+        section.append(
+            el('summary', '', category.title)
+        );
+
+        const groups = new Map();
+
+        category.rows.forEach(e => {
+            const req = e.req ?? -1;
+
+            if(!groups.has(req)){
+                groups.set(req, []);
+            }
+
+            groups.get(req).push(e);
+        });
+
+        const batches = [...groups.entries()]
+            .sort((a,b) => b[0] - a[0]);
+
+        batches.forEach(([req, records], i) => {
+            const title = req === -1
+                ? 'Earlier searches'
+                : `Request #${req}`;
+
+            section.append(
+                coverageBatchTable(
+                    records,
+                    `${title} (${records.length} searches)`,
+                    i === 0
+                )
+            );
+        });
+
+        box.append(section);
+    });
+
+    return box;
+}
 function applyOptionsToCalendar(opts,old=false,tag=''){let earliest='';const so=old?'option_old':'option',ss=old?'stay_old':'stay';(opts||[]).forEach((o,i)=>{const name=`${old?'Old ':''}Plan ${String.fromCharCode(65+i)}${tag}`;
   if(isDateStr(o.departure_date)&&isDateStr(o.return_date)&&o.departure_date<=o.return_date){upsertEvent({title:name,detail:`${o.title}: flight out ${o.departure_date}, back ${o.return_date}.`,start_date:o.departure_date,end_date:o.return_date},so);if(!earliest||o.departure_date<earliest)earliest=o.departure_date;}
   for(const st of o.stays||[]){if(isDateStr(st.check_in)&&isDateStr(st.check_out)&&st.check_in<=st.check_out){const last=new Date(st.check_out+'T00:00:00Z');last.setUTCDate(last.getUTCDate()-1);const end=last.toISOString().slice(0,10);

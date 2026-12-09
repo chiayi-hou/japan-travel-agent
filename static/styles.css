@@ -101,3 +101,43 @@
         opacity: 1;
     }
 }
+
+/* Wider Activity page */
+.activity-page {
+    width: 100%;
+    max-width: none;
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 24px 32px;
+}
+
+.ctx-grid {
+    grid-template-columns:
+        repeat(var(--ctx-cols, 1), minmax(20rem, 1fr));
+    column-gap: 16px;
+}
+
+#contextTimeline {
+    overflow-x: auto;
+}
+
+/* Search Coverage groups */
+.coverage-category {
+    margin: 14px 0;
+}
+
+.coverage-category > summary {
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.coverage-batch {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+}
+
+.coverage-batch > summary {
+    font-size: 12px;
+}
