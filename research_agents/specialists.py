@@ -3,7 +3,8 @@ from copy import copy
 from agents import Agent, ModelSettings
 from agents.extensions.models.litellm_model import LitellmModel
 from instructions import specialist_instructions, task_profile
-from tools.text2sql import read_mappings, get_enum_values, run_sql
+from runtime.research_scope import sql_only_task
+from tools.text2sql import read_mappings, get_enum_values, run_sql, compare_monthly_accommodation
 from tools.weather import get_location_coordinates, analyze_historical_weather, get_weather_forecast
 from tools.hotels import search_japan_hotels
 from tools.flights import search_flight_calendar, search_flights
@@ -22,14 +23,14 @@ def shared_tool(tool):
     wrapped.on_invoke_tool = invoke
     return wrapped
 
-SQL = [shared_tool(t) for t in (read_mappings,get_enum_values,run_sql)]
+SQL = [shared_tool(t) for t in (read_mappings,get_enum_values,run_sql,compare_monthly_accommodation)]
 GEO = shared_tool(get_location_coordinates)
 WEB = shared_tool(search_web)
 TOOLS = {
-    'booking': SQL + [GEO, WEB] + [shared_tool(t) for t in (search_japan_hotels,search_flight_calendar,search_flights)],
+    'booking': [GEO] + [shared_tool(t) for t in (search_japan_hotels,search_flight_calendar,search_flights)],
     'conditions': SQL + [GEO, WEB] + [shared_tool(t) for t in (analyze_historical_weather,get_weather_forecast)],
     # No Google Search for Activity: Collabo Cafe is its only discovery source.
-    'activity': SQL + [GEO, shared_tool(search_collabo_cafe)],
+    'activity': [t for t in SQL if t.name != 'compare_monthly_accommodation'] + [GEO, shared_tool(search_collabo_cafe)],
 }
 SETTINGS = ModelSettings(extra_args={'vertex_location':'global','timeout':90,'num_retries':0})
 
@@ -38,12 +39,14 @@ def model(role):
     return LitellmModel(model=os.getenv('TRAVEL_LEAD_MODEL' if role=='lead' else 'TRAVEL_RESEARCH_MODEL',default),api_key='unused')
 
 FLIGHT_TOOLS = ('search_flight_calendar', 'search_flights')
-STATS_TOOLS = ('read_mappings', 'get_enum_values', 'run_sql')
+STATS_TOOLS = ('read_mappings', 'get_enum_values', 'run_sql', 'compare_monthly_accommodation')
 
 def tools_for(role, task=''):
     """Tools matching what the assigned task needs. A flights task cannot call hotel tools, a hotel task cannot call
-    flight tools, and Booking has Google Search only for transport questions (never as a substitute for live prices)."""
+    flight tools, and Booking has only live booking and location tools; Conditions owns SQL and transport."""
     tools = TOOLS[role]
+    if role == 'conditions' and sql_only_task(task):
+        return SQL
     if role != 'booking' or not task:
         return tools
     prof = task_profile(role, task)

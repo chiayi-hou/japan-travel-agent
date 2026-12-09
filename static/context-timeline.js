@@ -5,7 +5,9 @@
 // textContent/text nodes; nothing from the model or tools is ever interpreted as HTML.
 (function () {
   const FOLD = 700;
-  let timeline = null, queue = Promise.resolve();
+  let timeline = null, selected = null;
+  const runs = new Map();
+  const MAX_HISTORY = 20;
   const root = () => document.getElementById('contextTimeline');
 
   function formatToolCalls(calls) {
@@ -94,16 +96,40 @@
     if (last) for (const [agent, head] of Object.entries(timeline.heads)) head.classList.toggle('active', agent === last);
   }
 
-  async function load(runId) {
-    const res = await fetch('/context?run_id=' + encodeURIComponent(runId) + '&after=' + (timeline ? timeline.seq : 0));
-    if (!res.ok) return;
-    render((await res.json()).events || []);
+  function entry(runId) {
+    if (!runs.has(runId)) {
+      runs.set(runId, {events: [], next: 0, queue: Promise.resolve()});
+      while (runs.size > MAX_HISTORY) runs.delete(runs.keys().next().value);
+    }
+    return runs.get(runId);
   }
-
+  function emptyNote() {
+    const h = root(); if (!h) return;
+    const p = document.createElement('p'); p.className = 'muted';
+    p.textContent = 'No model messages recorded for this request in this tab. Local actions need no model; an unfinished or unavailable trace may also be empty.';
+    h.replaceChildren(p);
+  }
+  function select(runId) {
+    const id = runId || null;
+    if (selected === id && timeline) return;
+    selected = id; timeline = null;
+    const events = runs.get(id)?.events || [];
+    if (events.length) render(events); else emptyNote();
+  }
+  async function load(runId, r) {
+    const res = await fetch('/context?run_id=' + encodeURIComponent(runId) + '&after=' + r.next);
+    if (!res.ok || runs.get(runId) !== r) return;
+    const events = ((await res.json()).events || []).filter(e => e.seq >= r.next);
+    if (runs.get(runId) !== r || !events.length) return;
+    r.events.push(...events); r.next = events[events.length-1].seq + 1;
+    if (selected === runId) render(events);
+  }
+  window.selectContext = select;
   window.showContext = runId => {
-    if (!runId) return queue;
-    queue = queue.then(() => load(runId)).catch(() => {});   // one fetch at a time keeps events in order
-    return queue;
+    if (!runId) return Promise.resolve();
+    const r = entry(runId);
+    r.queue = r.queue.then(() => load(runId, r)).catch(() => {});
+    return r.queue;
   };
-  window.resetContext = () => { timeline = null; queue = Promise.resolve(); const h = root(); if (h) h.replaceChildren(); };
+  window.resetContext = () => { runs.clear(); selected = null; timeline = null; const h = root(); if (h) h.replaceChildren(); };
 })();

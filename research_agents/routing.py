@@ -6,6 +6,7 @@ Activity has no Google Search tool, and tasks that ask for Google/identity looku
 or that hand event discovery to another specialty are rejected before any agent runs.
 """
 import re
+from runtime.research_scope import sql_only_task, positive_text
 
 # Asking Activity (or anyone) to run web/Google lookups to work out what a keyword is.
 _WEB_LOOKUP = re.compile(
@@ -45,12 +46,15 @@ _FREE_CONDITIONS = re.compile(r'weather|forecast|temperature|rain|historical|hol
 
 
 def validate_ownership(specialty, task, keyword=''):
-    """Each research objective has one owner: Conditions owns transportation; Booking owns flight and hotel prices."""
-    price = re.search(r'price|rate|cost|quote|check[- ]?in|料金|價|价', task, re.I)
-    if specialty == 'booking' and _TRANSPORT.search(task) and not (_FLIGHTS.search(task) or (_HOTELS.search(task) and price)):
+    """Historical SQL and transport belong to Conditions; live quotes belong to Booking."""
+    if sql_only_task(task):
+        return None if specialty == 'conditions' else 'Historical statistical and local SQL tasks belong to the conditions specialty, not booking or activity.'
+    text = positive_text(task)
+    price = re.search(r'price|rate|cost|quote|check[- ]?in|料金|價|价', text, re.I)
+    if specialty == 'booking' and _TRANSPORT.search(text) and not (_FLIGHTS.search(text) or (_HOTELS.search(text) and price)):
         return 'Transportation (airport buses, railways, timetables) is owned by the conditions specialty. Reuse its findings or assign it there.'
-    if specialty in ('conditions', 'activity') and (_FLIGHTS.search(task) or (_HOTELS.search(task) and re.search(r'price|rate|cost|quote|料金|價|价', task, re.I))):
-        return 'Flight and hotel prices are owned by the booking specialty.'
+    if specialty in ('conditions', 'activity') and (_FLIGHTS.search(text) or (_HOTELS.search(text) and re.search(r'price|rate|cost|quote|料金|價|价', text, re.I))):
+        return 'Live flight and hotel prices are owned by the booking specialty; separate historical and transport tasks.'
     return None
 
 
@@ -60,6 +64,7 @@ def validate_budget(remaining, specialty, task, keyword=''):
     if specialty == 'activity':
         return ('Collabo Cafe search budget for this request is exhausted; Activity has no other source.' if remaining['collabo'] <= 0 else None), ''
     if specialty == 'conditions':
+        if sql_only_task(task): return None, ''
         if remaining['web'] <= 0 and not _FREE_CONDITIONS.search(task):
             return 'Google Search budget for this request is exhausted and the task needs no weather/holiday tools.', ''
         return None, ('Google Search is exhausted: do not call search_web.' if remaining['web'] <= 0 else '')

@@ -95,21 +95,55 @@ def run_sql(query: str) -> str:
     accommodation category with individual types or sum occupancy rates.
     Treat 2020–2022 as atypical pandemic years. Use appropriate recent years
     for normal seasonal comparisons and report the years used. Missing values
-    are not zero. Check holiday coverage before concluding a date is not a
+    are not zero. For room occupancy use AVG(room_occupancy_pct) FROM
+    accommodation_monthly WHERE prefecture = 'Tokyo' AND year BETWEEN 2023
+    AND 2025 AND month IN (1,12) GROUP BY month, with month in SELECT.
+    For prices use AVG(relative_price_index) FROM hotel_price_index with the
+    same year/month filters; aggregate separately. Rates are already 0–100.
+    SQL NULL is not the string 'NA'. If a query fails, correct it once if clear.
+    Check holiday coverage before concluding a date is not a
     holiday. Return aggregates rather than raw rows whenever possible.
 
     Args:
         query: One DuckDB SELECT query (including SELECT with a CTE).
     """
-    if db is None: return _json({"error": DB_UNAVAILABLE})
+    return _json(execute_select(query))
+
+
+def execute_select(query: str, parameters=None) -> dict:
+    """Shared read-only executor for model-generated and fixed, parameterized SQL."""
+    if db is None: return {"error": DB_UNAVAILABLE}
+    if re.search(r"[!=<>]+\s*'NA'", query, re.IGNORECASE):
+        return {"error": "Missing values are NULL, not 'NA'. Use IS NULL or IS NOT NULL."}
     with db.cursor() as cursor:
         try:
             statements = cursor.extract_statements(query)
             if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
-                return _json({"error": "Only a single SELECT statement is permitted."})
-            cursor.execute(query)
+                return {"error": "Only a single SELECT statement is permitted."}
+            cursor.execute(query, parameters) if parameters is not None else cursor.execute(query)
             rows = cursor.fetchmany(MAX_ROWS + 1)
             columns = [c[0] for c in cursor.description or []]
         except duckdb.Error as e:
-            return _json({"error": str(e)})
-    return _json({"columns": columns, "rows": rows[:MAX_ROWS], "truncated": len(rows) > MAX_ROWS})
+            return {"error": str(e)}
+    return {"columns": columns, "rows": rows[:MAX_ROWS], "truncated": len(rows) > MAX_ROWS}
+
+
+@function_tool
+def compare_monthly_accommodation(month_a: int, month_b: int, prefecture: str, first_year: int = 2023, last_year: int = 2025) -> str:
+    """Compare historical nationwide relative accommodation price index and prefecture room occupancy for two months.
+
+    Use this for two-month comparisons of both measures. Month numbers are 1–12; prefecture is the exact mapped English name (e.g. Tokyo). Reference years default to 2023–2025. Two independent read-only parameterized aggregates; missing observations are not zero. Not live quotes or daily crowd predictions. For other historical questions use read_mappings/get_enum_values/run_sql.
+    """
+    from runtime.local_statistics import PRICE_SQL, OCCUPANCY_SQL
+    if MAPPINGS is None: return _json({'error': DB_UNAVAILABLE})
+    names = next((c.get('enum_values', []) for t in MAPPINGS['tables'] if t['table'] == 'accommodation_monthly' for c in t['columns'] if c['name'] == 'prefecture'), [])
+    if not (1 <= month_a <= 12 and 1 <= month_b <= 12 and month_a != month_b and 2019 <= first_year <= last_year <= 2025 and prefecture in names):
+        return _json({'error': 'Use two distinct months 1–12, a mapped prefecture, and reference years 2019–2025.'})
+    spec = {'months': [month_a, month_b], 'prefecture': prefecture, 'first_year': first_year, 'last_year': last_year}
+    params = [first_year, last_year, month_a, month_b]
+    prices = execute_select(PRICE_SQL, params)
+    occupancy = execute_select(OCCUPANCY_SQL, params + [prefecture])
+    return _json({'scope': spec, 'price_index_sql_result': prices, 'room_occupancy_sql_result': occupancy,
+                  'queries': [{'query': PRICE_SQL, 'parameters': params}, {'query': OCCUPANCY_SQL, 'parameters': params + [prefecture]}],
+                  'source': 'local travel.duckdb; nationwide price index, prefecture occupancy',
+                  'status': 'error' if prices.get('error') and occupancy.get('error') else 'partial' if prices.get('error') or occupancy.get('error') else 'ok'})

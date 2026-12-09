@@ -7,6 +7,9 @@ import time
 import re
 from agents import Runner
 from schemas import TravelOutput
+from runtime.local_actions import local_edit
+from runtime.local_statistics import verified_comparison_output
+from runtime.research_scope import request_scope
 from runtime.followup import (needs_research, is_plan_entry, is_retry_synthesis, requests_no_search,
                               needs_history, calendar_edit_requested, research_response_mode)
 from runtime.followup import is_followup, provenance_answer, compact_evidence_text, _PROVENANCE, is_presentation_request
@@ -113,8 +116,8 @@ async def run_writer(writer_agent, prompt, state, hooks, mode='analysis', calend
     if mode in ('simple', 'edit', 'reply'):
         res.options = []
     if mode in ('edit', 'reply'):
-        res.workspace_action = 'keep'
         res.blocks = []
+    res.workspace_action = 'replace' if res.blocks else 'keep'
     return res
 
 
@@ -151,12 +154,20 @@ async def retry_synthesis(writer_agent, message, state, hooks, emit, snapshot):
 
 async def run_pipeline(lead_agent, writer_agent, message, state, hooks, history_items, emit):
     """Returns (TravelOutput, writer_ran)."""
+    state.research_scope = request_scope(message)
     snapshot = last_research(state.evidence)
     pending = bool(snapshot and snapshot['status'] in ('pending', 'failed'))
     # Explicit writer retries and reports of writer timeout take precedence over
     # display/follow-up regexes, including the phrase "do not search again".
     if is_retry_synthesis(message, pending=pending):
         return await retry_synthesis(writer_agent, message, state, hooks, emit, snapshot)
+    # Explicit simple state edits have priority over research/presentation heuristics.
+    edit = local_edit(message, state.trip, state.calendar)
+    if edit is not None:
+        state.phase = 'local_edit'
+        state.stop('deterministic_state_edit')
+        emit({'type':'local_action','agent':'System','text':'Handled explicit state/calendar edit directly; no model or external research.'})
+        return edit, False
     if is_presentation_request(message):
         state.stop('presentation_from_existing_evidence')
         state.restore_requested = True
@@ -186,11 +197,14 @@ async def run_pipeline(lead_agent, writer_agent, message, state, hooks, history_
             stored = (f"Latest saved research report for: {snapshot['request']}\n"
                       f"Captured {snapshot['captured_at']}; not refreshed:\n{snapshot['findings_text']}\n\n"
                       f"Other stored structured records (use only if relevant):\n{stored}")
+        visual = bool(re.search(r'\b(?:chart|table|visuali[sz]e|graph)\b|圖表|表格|視覺化',message,re.I))
+        display_rule = 'Create only the requested visual block using saved evidence; no state edits.' if visual else 'Use workspace_action=keep and no blocks.'
         result = await run_writer(writer_agent,
-            f'{writer_history}Current request: {message}\n\nAnswer ONLY from the saved evidence below. No new search was made. If insufficient, say so. Use workspace_action=keep and no blocks.\n\nStored evidence:\n{stored}',
-            state, hooks, 'reply')
-        return TravelOutput(reply=result.reply), True
-    gated = needs_research(message)
+            f'{writer_history}Current request: {message}\n\nAnswer ONLY from the saved evidence below. No new search was made. If insufficient, say so. {display_rule}\n\nStored evidence:\n{stored}',
+            state, hooks, 'analysis' if visual else 'reply')
+        result.context_changes = []; result.calendar_changes = []; result.options = []
+        return result if visual else TravelOutput(reply=result.reply), True
+    gated = needs_research(message) or state.research_scope == 'sql_only'
     # A newer research attempt must not make an older pending retry appear to
     # belong to that attempt. Do not discard history or structured records.
     if gated:
@@ -215,7 +229,7 @@ async def run_pipeline(lead_agent, writer_agent, message, state, hooks, history_
         n = len(state.event_records)
         dated = sum(bool(e.get('start_date') and e.get('end_date')) for e in state.event_records)
         if not n:
-            return TravelOutput(reply='No in-person event record passed source validation in this search. Check Activity for retrieval errors or rejected candidates. This does not establish that no events exist.'), False
+            return TravelOutput(reply='No in-person event record could be validated in this search. This may be due to extraction format, source evidence, or retrieval limitations, and does not mean no events exist. Check Activity for the validation details.'), False
         if re.search(r'[\u4e00-\u9fff]', message) and not re.search(r'\b(?:find|search|events|cafe|show|are there)\b', message, re.I):
             reply = f'找到 {n} 筆符合研究範圍的活動紀錄，其中 {dated} 筆有來源支持的日期。請在 Workspace 的 Calendar 與 Announced Events 查看地點及連結；預約名額尚未確認，搜尋並非完整清單。'
         else:
@@ -229,6 +243,25 @@ async def run_pipeline(lead_agent, writer_agent, message, state, hooks, history_
     evidence = findings or ('None. No research was run for this request. Use only saved trip state, the user\'s words' + (' and the stored evidence below (keep original retrieval times and live/mock labels)' if stored else '') + '; state no new external facts.' + (f'\n\nStored evidence from earlier answers:\n{stored}' if stored else ''))
     mode = research_response_mode(message, state.findings, bool(cand)) if state.findings else 'analysis'
     new_snapshot = remember_research(state.evidence, state.trip, message, evidence, mode) if state.findings else None
-    result = await run_writer(writer_agent, f'{writer_history}Current request: {message}\n\nResearch findings:\n\n{evidence}',
-                              state, hooks, mode, calendar_edit_requested(message), snapshot=new_snapshot)
+    # The researcher must actually call the tool. This projection consumes existing evidence only.
+    verified = None
+    if state.research_scope == 'sql_only':
+        from tools.text2sql import MAPPINGS
+        verified = verified_comparison_output(message, state.trip, MAPPINGS, hooks.tool_calls)
+    try:
+        result = await run_writer(writer_agent, f'{writer_history}Current request: {message}\n\nResearch findings:\n\n{evidence}',
+                                  state, hooks, mode, calendar_edit_requested(message), snapshot=new_snapshot)
+    except Exception as exc:
+        if verified is None:
+            raise
+        # Preserve completed research even if synthesis fails. Explicitly distinguish the fallback from an LLM answer.
+        state.termination_reason = 'writer_failed_verified_table'
+        emit({'type':'agent_failed','agent':'Writer','error':type(exc).__name__,'phase':'writer'})
+        emit({'type':'local_action','agent':'System','text':'Writer failed; displaying only the already verified SQL comparison.'})
+        verified.reply = 'The Writer could not complete its analysis. The verified database comparison is still available. ' + verified.reply
+        return verified, True
+    if verified is not None:
+        # The Writer supplies analysis; exact cells are projected from the agent's tool result.
+        result.blocks = verified.blocks
+        result.workspace_action = 'replace'
     return result, True

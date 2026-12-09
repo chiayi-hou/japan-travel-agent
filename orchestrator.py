@@ -9,6 +9,7 @@ from instructions import lead_instructions, writer_instructions
 from research_agents.specialists import researcher, model, SETTINGS
 from research_agents.routing import validate_task, validate_ownership, validate_budget, validate_followup
 from runtime.research_state import similar
+from runtime.research_scope import sql_only_task
 from runtime.findings import compact, for_lead
 from runtime.records import merge_records
 from runtime.research_state import ResearchState, MAX_ROUNDS, MAX_TASKS, MAX_CONCURRENT, RESEARCHER_TURNS
@@ -49,8 +50,16 @@ async def dispatch_research(ctx: RunContextWrapper[ResearchState], tasks: list[R
         return json.dumps({'error':problem,'budget':state.budget_report()})
     rejected, allowed, notes = [], [], {}
     for task in tasks:
+        # Correct unambiguous historical misdelegation before a specialist starts.
+        if task.specialty == 'booking' and sql_only_task(task.task):
+            state.emit({'type':'local_action','agent':'System','text':'Historical task rerouted from Booking to Conditions.'})
+            task = task.model_copy(update={'specialty':'conditions'})
         remaining = state.remaining()
         problem = validate_task(task.specialty, task.task, task.keyword) or validate_ownership(task.specialty, task.task, task.keyword)
+        if not problem and state.research_scope == 'sql_only' and (task.specialty != 'conditions' or not sql_only_task(task.task)):
+            problem = 'The user requested local statistical data only. Assign a SQL-only Conditions task; no live sources.'
+        if not problem and state.research_scope == 'no_booking' and task.specialty == 'booking':
+            problem = 'Live booking research is outside the current request.'
         note = ''
         if not problem:
             problem, note = validate_budget(remaining, task.specialty, task.task, task.keyword)
@@ -65,7 +74,7 @@ async def dispatch_research(ctx: RunContextWrapper[ResearchState], tasks: list[R
             allowed.append(task); notes[id(task)] = note
     if not allowed:
         state.findings.extend(rejected)
-        return json.dumps({'results':rejected,'budget':state.budget_report(),'next_step':'Nothing was started. Output DONE so the Writer reports what is known.'},ensure_ascii=False)
+        return json.dumps({'results':rejected,'budget':state.budget_report(),'next_step':'No task started. Correct a routing/scope rejection once if useful; otherwise output DONE.'},ensure_ascii=False)
     state.rounds += 1
     batch = []
     for task in allowed:

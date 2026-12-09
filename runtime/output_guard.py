@@ -71,6 +71,15 @@ def validate_calendar_changes(output: TravelOutput, calendar, user_message=''):
 
 def guard_output(output: TravelOutput, hooks, user_message='', calendar=None):
     validate_calendar_changes(output, calendar, user_message)
+    # A prose claim is not a state mutation. Never report a successful explicit
+    # calendar edit if the model omitted its structured action or it was rejected.
+    explicit_calendar = re.search(r'\b(?:add|put|schedule|remove|delete|update|change)\b[^.!?\n]{0,140}\bcalendar\b|(?:加|放|新增|刪除|移除|修改).{0,25}(?:行事曆|日曆)', user_message or '', re.I)
+    claimed_edit = re.search(r'\b(?:added|scheduled|removed|deleted|updated|saved|recorded)\b|已(?:新增|加入|移除|刪除|更新)', output.reply or '', re.I)
+    already_present = re.search(r'\balready on your calendar\b|已在.*行事曆', output.reply or '', re.I)
+    if explicit_calendar and claimed_edit and not output.calendar_changes and not already_present:
+        output.reply = 'I could not produce a valid calendar update. Nothing was changed on the calendar. Please specify the event name and date (including year), or the exact item to remove.'
+    # The frontend only absorbs blocks when workspace_action is replace.
+    output.workspace_action = 'replace' if output.blocks else 'keep'
     runs = collabo_results(hooks)
     if runs:
         sanitize_event_links(output, allowed_urls(hooks, user_message))

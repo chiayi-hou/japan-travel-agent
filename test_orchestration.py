@@ -201,8 +201,10 @@ def test_researcher_tools_and_instructions_match_the_task():
     assert {'search_flight_calendar', 'search_flights'} <= flights_only and not ({'search_japan_hotels', 'search_web', 'run_sql'} & flights_only)   # no Google as a price substitute
     hotels_only = {t.name for t in researcher('booking', '2', HOTEL_TASK['task']).tools}
     assert 'search_japan_hotels' in hotels_only and not ({'search_flights', 'search_flight_calendar', 'search_web'} & hotels_only)
-    assert {t.name for t in researcher('booking', '3').tools} >= {'search_flights', 'search_japan_hotels', 'search_web'}    # no task text: nothing removed
-    assert len(I.specialist_instructions('booking', FLIGHT_TASK['task'])) < 6000 < len(I.specialist_instructions('booking'))
+    assert {t.name for t in researcher('booking', '3').tools} >= {'search_flights', 'search_japan_hotels'}
+    assert not ({'run_sql', 'search_web'} & {t.name for t in researcher('booking', '3').tools})
+    assert {t.name for t in researcher('conditions', '4', 'SQL-only historical room occupancy and accommodation price index').tools} == {'read_mappings','get_enum_values','run_sql','compare_monthly_accommodation'}
+    assert len(I.specialist_instructions('booking', FLIGHT_TASK['task'])) < len(I.specialist_instructions('booking'))
     assert 'Hotel Search' not in I.specialist_instructions('booking', FLIGHT_TASK['task']) and 'NONSTOP ONLY' in I.specialist_instructions('booking', FLIGHT_TASK['task'])
 
 def test_prompt_sizes_and_writer_has_no_tool_instructions():

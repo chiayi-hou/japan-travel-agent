@@ -31,9 +31,7 @@ def test_flight_allocation_reserves_returns():
     st = ResearchState(trip=TravelContext())
     A = {'outbound_date': D(60), 'return_date': D(67)}; B = {'outbound_date': D(61), 'return_date': D(68)}; C = {'outbound_date': D(62), 'return_date': D(69)}
     assert st.flight_allocation(A) is None; st.paid_counts['search_flights'] = 1     # outbound A
-    assert 'calendar' in st.flight_allocation(B)                                      # second pair needs calendar shortlist first
-    st.paid_counts['search_flight_calendar'] = 1
-    assert st.flight_allocation(B) is None; st.paid_counts['search_flights'] = 2     # outbound B (2 returns now owed, 2 calls left)
+    assert st.flight_allocation(B) is None; st.paid_counts['search_flights'] = 2     # two already-selected pairs are allowed without a calendar
     blocked = st.flight_allocation(C)
     assert blocked and 'return' in blocked                                           # a third outbound would starve the return legs
     assert st.flight_allocation({**A, 'departure_token': 't'}) is None               # return leg for A always allowed

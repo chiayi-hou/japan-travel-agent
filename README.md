@@ -53,6 +53,8 @@ The Workspace displays the research results and travel options. Different sectio
 | Search Coverage | Inspect which flight and hotel searches were attempted, which returned prices, and which were unsuccessful or blocked by budget limits. |
 | Historical Insights | Explore historical weather, accommodation demand, occupancy rates, and nationwide accommodation price trends through tables and charts. Historical data is separate from live quotes and forecasts. |
 
+Research tables and charts accumulate across requests instead of being replaced by each new answer. Existing analyses remain available until you hide them or start a new trip. Identical blocks are not added repeatedly.
+
 You can expand or collapse sections using their headings. To declutter the Workspace, hover over a dismissible table or research section and click the **×** button. This hides the displayed content rather than deleting the underlying research evidence. Use the restore control to bring hidden sections back.
 
 The calendar is also interactive through the chat. For example, ask the agent to add a concert, record your travel dates, or remove an existing personal event. User-provided plans are not the same as externally verified events. Review any calendar changes, and use the undo control when available if a change is not what you intended.
@@ -73,7 +75,7 @@ This is useful for observing the Lead Agent's delegation decisions, the speciali
 
 ### 6. Saved information and New trip
 
-Trip context, chat messages, and Workspace records are saved locally in the browser. The backend also maintains session-specific conversation and research evidence. Refreshing the page in the same browser generally preserves the saved trip, but raw activity logs and Google Search evidence are not fully retained in browser storage. Server-side session data is not guaranteed to survive a Cloud Run instance restart.
+Trip context, chat messages, and Workspace records are saved locally in the browser. The backend also maintains session-specific conversation and research evidence. Refreshing the page in the same browser generally preserves the saved trip, but Activity provides a request selector for the most recent 20 runs in the current tab, with per-request metrics, tool logs and recorded agent contexts. Raw activity logs and Google Search evidence are not persisted across page reloads. Server-side session data is not guaranteed to survive a Cloud Run instance restart.
 
 Select **New trip** in the top-right corner and confirm to clear the current trip and start a new session. This does not reset external API quotas.
 
@@ -109,7 +111,7 @@ I prefer staying at the same hotel unless switching hotels saves more than NT$3,
 
 *(These are the travel dates and preferences I used for my own testing and reflect my personal travel needs. Feel free to try other dates, destinations, or preferences that better fit your interests. If you follow the walkthrough below, keep the example dates so that the later prompts remain consistent.)*
 
-The following three tasks provide a quick walkthrough of the agent's core features. They are designed to minimize runtime and do not require live flight searches, hotel price searches, or external web research. The tasks can be completed in the same conversation in order.
+The following four tasks provide a quick walkthrough of the agent's core features. They are designed to minimize runtime and do not require live flight searches, hotel price searches, or external web research. The tasks can be completed in the same conversation in order.
 
 Additional tasks are provided afterward for those who would like to explore more of the agent's capabilities.
 
@@ -125,6 +127,15 @@ Are there any Japanese public holidays within my flexible travel period? Please 
 
 **What you should see:** The agent should use the travel dates saved during the initial setup to identify relevant Japanese public holidays without asking you to enter the dates again.
 
+**Expected result (confirmed in my December 9, 2026 test):**
+
+The agent identified two Japanese public holidays within the saved travel window (December 25, 2026 to January 17, 2027):
+
+| Public holiday | Date |
+| --- | --- |
+| New Year's Day (元日) | Friday, January 1, 2027 |
+| Coming of Age Day (成人の日) | Monday, January 11, 2027 |
+
 Open the Activity tab to inspect the research delegation, SQL queries, and execution metrics.
 
 ### Task 2: Compare historical accommodation prices and occupancy rates
@@ -137,17 +148,18 @@ Send:
 Historically, how do accommodation prices and room occupancy rates compare between December and January? Please use historical data only and display the comparison as a table in the Workspace. Do not search for live hotel prices.
 ```
 
-**What you should see:** A comparison table in Historical Insights showing nationwide historical accommodation price indices and Tokyo room occupancy rates, along with the reference period and relevant data limitations.
+**What you should see:** A comparison table in Historical Insights showing nationwide historical accommodation price indices and Tokyo room occupancy rates, along with the reference period and relevant data limitations. The Lead delegates to the Conditions Agent, which can call `compare_monthly_accommodation` to execute two parameterized SQL aggregates. The Writer synthesizes the findings; the verified table is projected from the tool results. If the Writer fails after successful research, the verified table can still be shown with an explicit synthesis-failure notice. Activity shows the agent contexts, tool arguments, SQL statements and execution metrics. Other historical questions use general Text2SQL.
 
-Example figures from my original testing using the 2023–2025 reference period:
+**Expected result (confirmed in my December 9, 2026 test):**
 
-| Metric | December | January |
+The agent reported that December historically has higher hotel demand and accommodation prices than January. A comparison table was successfully displayed in the Workspace. The following values summarize the results from that test:
+
+| Metric (2023–2025 average) | December | January |
 | --- | ---: | ---: |
-| National accommodation CPI | 157.3 | 133.9 |
-| Relative price index | 104.4 | 88.3 |
-| Tokyo room occupancy rate (reported range) | 76.6–78.2% | 61.9–71.1% |
+| Tokyo room occupancy rate | 77.13% | 66.43% |
+| Nationwide relative accommodation price index | 104.44 | 88.32 |
 
-These are example values from previous agent responses, not independently recalculated figures. Results may vary depending on the selected reference period and aggregation method.
+The default comparison uses the mean of available monthly observations from 2023–2025. The table reports observation counts and leaves missing metrics unavailable.
 
 Monthly accommodation statistics cannot determine exact hotel prices or crowd levels on specific dates. The historical accommodation price index is nationwide rather than Tokyo-specific.
 
@@ -179,13 +191,41 @@ Please add my concert on December 29, 2026 to my calendar. No research is needed
 
 **What you should see:** The updated trip context, a trip entry covering December 25–30, and a personal concert entry on December 29 in the Calendar.
 
-The concert is a user-provided plan rather than an externally verified event.
+**Expected result (confirmed in my December 9, 2026 test):** A personal concert event is successfully added to the Calendar on December 29, 2026. Click that date to inspect the entry. Verify the calendar entry itself rather than relying only on the chat confirmation.
+
+The concert is a user-provided plan rather than an externally verified event. These explicit simple edits use local code instead of a model call; more complex or ambiguous requests still use the Writer.
 
 Refresh the page to observe how the trip context, conversation, and calendar entries are preserved in the same browser.
+
+### Task 4: Make a personalized travel decision using previous research
+
+**Goal:** Demonstrate evidence reuse, context-aware reasoning, and preference-based decision support without additional research calls.
+
+Complete Tasks 1 and 2 in the same session before trying this task. If you completed Task 3, treat the December 25–30 dates and the December 29 concert as tentative examples for this comparison. The agent should not change your saved plan or remove the concert automatically.
+
+Send:
+
+```
+Based on the historical accommodation statistics and public holidays you have already collected, would you recommend traveling in late December or mid-January given my saved preferences? Please reuse the existing research without performing any new searches.
+```
+
+**What you should see:** A personalized recommendation that combines the previously retrieved holiday dates and accommodation statistics with your saved travel preferences. The agent should explain the trade-offs rather than simply repeat the historical figures.
+
+**Expected result (confirmed in my December 9, 2026 test):** The agent recommended mid-January over late December, reused the historical accommodation figures and holiday information, and summarized the comparison in the Workspace. In this test, the saved travel window was January 11–17, 2027.
+
+Example response from the test:
+
+> I recommend traveling in mid-January over late December. Historical data shows that mid-January is significantly more economical and less crowded, with a nationwide hotel price index of 88.32 (versus 104.44 in December) and Tokyo room occupancy averaging 66.43% (versus 77.13% in December). The main limitation is Coming of Age Day on January 11, 2027, which falls right at the start of your saved travel window (Jan 11-17, 2027) and may cause minor localized weekend crowds. I have summarized the comparison in the workspace.
+
+The figures represent monthly historical averages for 2023–2025, not measurements of mid-January or late December specifically. The recommendation is a qualitative inference, not a guarantee of lower live prices or smaller crowds on particular dates. Weather, flight schedules, and actual room rates have not been compared in this task. The recommendation may vary with saved preferences and plans; a fixed December 29 concert would conflict with a January trip.
+
+Open Activity to check that the agent reused previous research rather than calling new research tools. Model inference may still be used for the recommendation. The previous historical comparison table should remain in the Workspace.
 
 ## Other Tasks to Try
 
 The following tasks demonstrate more complete travel decision scenarios. They are optional and may require longer execution times because they involve additional research, external data sources, or multiple research agents.
+
+Feel free to try any of the additional tasks that interest you. Tasks involving real-time flight or hotel pricing may be less stable due to external API limitations, provider errors, response times, and limited quotas. Results may be incomplete or unavailable, but you are still welcome to explore these features.
 
 You can complete these tasks individually rather than following all of them in order. Check that your saved travel dates match the scenario before starting each task.
 
@@ -311,7 +351,7 @@ The following table provides additional examples for exploring individual functi
 
 Live flight and hotel searches depend on external services with limited API quotas, including SerpApi and Apify. These searches may take longer than the main testing tasks and may occasionally fail because of provider errors, unavailable results, or research budget restrictions.
 
-To conserve API usage, please choose only one of the following live-search examples if you wish to explore these features. Do not repeatedly refresh searches just to obtain a particular price.
+You are welcome to explore these features, although real-time pricing results may be less stable than the main testing tasks. To conserve API usage, please choose one of the following live-search examples at a time. Do not repeatedly refresh searches just to obtain a particular price.
 
 | Function | Example prompt |
 | --- | --- |
@@ -345,9 +385,9 @@ The project uses the OpenAI Agents SDK with Gemini models through LiteLLM and Ve
 | Tools and Harnesses | RunContext / State | `travel_context.py`: saved trip data and preferences. `runtime/research_state.py`: per-request research state, shared evidence, tool budgets, and termination controls. `orchestrator.py`: passes shared state to specialist agents. |
 | Tools and Harnesses | Hooks | `runtime/progress_hooks.py`: SDK hooks for agent and tool activity. `runtime/context_panel.py`: captures model contexts. `app.py`: streams progress to the frontend. |
 | Tools and Harnesses | Dynamic instructions | `instructions.py`: role-specific instructions, saved trip context, task profiles, and Writer response modes. `research_agents/specialists.py`: selects relevant tools and instructions for research tasks. `pipeline.py`: chooses Writer modes and context. |
-| Text2SQL | Text-to-SQL with schema mappings and categorical value resolution | `tools/text2sql.py`: `read_mappings`, `get_enum_values`, and `run_sql`. `scripts/build_database.py` and `scripts/add_hotel_cpi.py`: prepare the historical database and price index. `instructions.py`: historical query policies and interpretation rules. |
+| Text2SQL | Text-to-SQL with schema mappings and categorical value resolution | `tools/text2sql.py`: `read_mappings`, `get_enum_values`, `run_sql`, and `compare_monthly_accommodation` (parameterized statistical tool). `scripts/build_database.py` and `scripts/add_hotel_cpi.py`: prepare the historical database and price index. `instructions.py`: historical query policies and interpretation rules. |
 | Text2SQL | Database permissions and query safety | `tools/text2sql.py`: opens DuckDB in read-only mode and constrains SQL execution. The agents retrieve data rather than modifying the database. |
-| Text2SQL | Data visualization | `schemas.py`: structured tables and chart fields. `instructions.py`: chart and historical-data interpretation rules. `static/app.js`: renders tables and charts from the Writer's structured results. |
+| Text2SQL | Data visualization | `schemas.py`: structured tables and chart fields. `instructions.py`: chart and historical-data interpretation rules. `static/app.js`: renders tables and charts from structured results; `runtime/local_statistics.py` projects exact cells from matching verified tool evidence. |
 | Multi-Agent | Agent as a tool call / manager pattern | `orchestrator.py`: the Lead Agent calls `dispatch_research`, which invokes specialist agents using `Runner.run`. The Lead delegates research rather than calling every data source directly. |
 | Multi-Agent | Parallel fan-out | `orchestrator.py`: executes independent research tasks concurrently using `asyncio.gather`. `runtime/research_state.py`: maintains concurrency limits and shared budgets. |
 | Multi-Agent | Routing | `research_agents/routing.py`: validates task ownership and follow-up eligibility. `research_agents/specialists.py`: configures Booking, Conditions, and Activity agents and their tool access. `runtime/followup.py` and `pipeline.py`: route research, plan edits, and existing-evidence requests. |

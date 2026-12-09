@@ -141,3 +141,4 @@
 .coverage-batch > summary {
     font-size: 12px;
 }
+.activity-run-picker{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}.activity-run-picker select{max-width:100%;min-width:0;padding:8px 12px;border-radius:8px;font:inherit}

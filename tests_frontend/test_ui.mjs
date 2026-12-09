@@ -192,7 +192,7 @@ await test('no tool entries are invented when Lead calls no tools',async()=>{
   assert.equal(qa(w,'.log-tool').length,0);
 });
 
-await test('context timeline: column per agent, incremental fetch, safe rendering, reset per run',async()=>{
+await test('context timeline: column per agent, incremental fetch, safe rendering, request history',async()=>{
   const w=boot();await ask(w,'x');
   const msg=(seq,agent,role,content,extra={})=>({seq,agent,type:'message',message:{role,content,...extra}});
   w.__ctx=[{seq:0,agent:'Lead Agent',type:'context',total:2},msg(1,'Lead Agent','system','You are Lead'),msg(2,'Lead Agent','user','Current request: <img src=x onerror=window.__pwn=9>'),
@@ -212,6 +212,11 @@ await test('context timeline: column per agent, incremental fetch, safe renderin
   w.__end();await tick(20);
   await ask(w,'second');w.__ctx=[];w.__push({type:'run_started',run_id:'RUN2'});await tick(10);
   assert.equal(qa(w,'.ctx-head').length,0);
+  assert.equal(qa(w,'#activityRun option').length,2);
+  const picker=q(w,'#activityRun');picker.value=picker.options[1].value;
+  picker.dispatchEvent(new w.Event('change'));await tick();
+  assert.equal(qa(w,'.ctx-head').length,2);
+  assert.ok(q(w,'#contextTimeline').textContent.includes('dispatch_research'));
 });
 
 async function reply(w,text,data){await ask(w,text);w.__push({type:'final_response',data:{response:'ok',session_id:'11111111-1111-1111-1111-111111111111',workspace_action:'keep',blocks:[],context_changes:[],grounding:[],error:false,metrics:{},tool_calls:[],calendar_updates:[],...data}});w.__push({type:'run_completed'});w.__end();await tick(60);}

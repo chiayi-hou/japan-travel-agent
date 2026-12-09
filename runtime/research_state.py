@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable
 from travel_context import TravelContext
+from runtime.research_scope import scope_allows_tool
 
 MAX_ROUNDS = 2
 MAX_TASKS = 6
@@ -73,6 +74,7 @@ class ResearchState:
     researcher_calls: dict = field(default_factory=dict)
     # 0 = no routing note; 1 = request needs new data; 2 = Lead already skipped research once
     research_required: int = 0
+    research_scope: str = 'any'
     reused_calls: int = 0
     exhausted: set = field(default_factory=set)         # tool names that returned budget_exceeded in this request
     blocked_calls: int = 0                               # calls refused by a runtime limit (no external request made)
@@ -90,6 +92,9 @@ class ResearchState:
 
     async def invoke(self, name, original, ctx, raw):
         who = getattr(getattr(ctx,'agent',None),'name','')
+        if not scope_allows_tool(self.research_scope, name):
+            self.blocked_calls += 1
+            return json.dumps({'status':'error','reason':'outside_request_scope','message':'This source is outside the current user request. Use permitted sources only; do not retry.'})
         if self.tool_calls >= MAX_TOOL_CALLS or self.researcher_calls.get(who,0) >= MAX_TOOL_CALLS_PER_RESEARCHER:
             self.blocked_calls += 1
             return json.dumps({'status':'budget_exceeded','reason':'tool_call_limit','message':LIMIT_MESSAGE})
@@ -149,7 +154,7 @@ class ResearchState:
                 self.exhausted.add(name)
             return out
         async def work_inner():
-            provider = ('flight' if name.startswith('search_flight') else 'hotel' if name=='search_japan_hotels' else 'web' if name=='search_web' else 'sql' if name=='run_sql' else None)
+            provider = ('flight' if name.startswith('search_flight') else 'hotel' if name=='search_japan_hotels' else 'web' if name=='search_web' else 'sql' if name in ('run_sql','compare_monthly_accommodation') else None)
             if provider:
                 async with self.provider_locks[provider]:
                     return await original(ctx, raw)
@@ -162,7 +167,7 @@ class ResearchState:
         """Allocate the flight budget instead of only capping it.
         - A return search (departure_token) always closes its round trip; its pair comes from the original outbound search.
         - A new round-trip outbound search needs budget for its own return call plus every return already owed.
-        - A second distinct date pair needs calendar evidence first (flexible dates are shortlisted with the calendar).
+        - After two distinct date pairs, a calendar search must precede further detailed searches.
         Returns an explanation if blocked, else None (and records the search)."""
         from tools import flights
         used = self.paid_counts.get('search_flights', 0)

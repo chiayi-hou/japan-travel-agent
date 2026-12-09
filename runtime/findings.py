@@ -52,7 +52,11 @@ def digest(calls):
         mode = d.get('mode') or ('mock' if d.get('status') == 'mock' else 'live')
         stamp = d.get('retrieved_at') or d.get('retrieved_at_utc') or ''
         cur = d.get('currency', '')
-        if name == 'search_flight_calendar':
+        if name == 'compare_monthly_accommodation':
+            out.append('Verified historical SQL aggregates: ' + json.dumps({k:d.get(k) for k in ('scope','price_index_sql_result','room_occupancy_sql_result','source')},ensure_ascii=False))
+        elif name == 'run_sql':
+            out.append('SQL result: ' + json.dumps({'query':(c.get('args') or {}).get('query'),'columns':d.get('columns'),'rows':d.get('rows'),'truncated':d.get('truncated')},ensure_ascii=False)[:2500])
+        elif name == 'search_flight_calendar':
             rows = sorted(d.get('prices') or [], key=lambda r: r['price'])[:6]
             q = d.get('query') or {}
             out.append(f"Flight calendar {q.get('departure_id','')}->{q.get('arrival_id','')} {q.get('date_range_start','')}..{q.get('date_range_end','')} [{mode}, {cur}, {d.get('price_basis','')}, travelers {d.get('travelers')}, {stamp}]: {len(d.get('prices') or [])} pairs priced; cheapest "
@@ -90,7 +94,10 @@ def compact(agent, specialty, keyword, task, status, text, calls):
     body, unresolved, further = split_trailer(text)
     events = []
     if specialty == 'activity' and status == 'completed':
-        body, events = extract_event_records(body, calls)
+        diagnostics = []
+        body, events = extract_event_records(body, calls, diagnostics)
+        if diagnostics:
+            body = 'Event validation: ' + ' | '.join(diagnostics[:8]) + '\n' + body
         if events:
             body += '\nValidated event records: ' + '; '.join(f"{e['title']} ({e['venue']}, {e['start_date'] or 'date unverified'} to {e['end_date'] or 'date unverified'})" for e in events)
         else:

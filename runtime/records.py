@@ -168,19 +168,41 @@ def _date_mentioned(text, value, allow_day_only=False):
     return allow_day_only and bool(re.search(rf'(?<!\d)0?{d.day}日', t))
 
 
-def extract_event_records(text, calls):
+def _plain_event_url(value):
+    if not isinstance(value, str):
+        return ''
+    value = value.strip()
+    m = re.fullmatch(r'\[[^\]\n]*\]\((https?://[^\s()]+)\)', value)
+    return m.group(1) if m else value
+
+
+def extract_event_records(text, calls, diagnostics=None):
     """Return report text and validated, display-safe event records (no extra model call).
 
     Require an actually fetched article, exact venue/date evidence, and in-person classification.
     Unverified periods are retained only as undated details; never synthesize dates.
     """
+    notes = diagnostics if diagnostics is not None else []
     marker = re.search(r'^\s*EVENT_RECORDS:\s*', text or '', re.M)
     if not marker:
         return text, []
     try:
         raw, end = json.JSONDecoder().raw_decode(text[marker.end():].lstrip())
-    except (ValueError, TypeError):
-        return text, []
+    except (ValueError, TypeError) as exc:
+        # Recover only malformed Unicode escapes, not arbitrary invalid JSON.
+        # Corrupt venue display text is replaced with a source-verified quote below.
+        tail = text[marker.end():].lstrip()
+        repaired = re.sub(r'(?<!\\)\\u(?![0-9a-fA-F]{4})[^"\\\s,}\]]{0,4}', '\ufffd', tail)
+        if repaired == tail:
+            notes.append('Event JSON could not be parsed: ' + str(exc))
+            return text, []
+        try:
+            raw, end = json.JSONDecoder().raw_decode(repaired)
+        except (ValueError, TypeError) as second:
+            notes.append('Event JSON could not be parsed: ' + str(second))
+            return text, []
+        notes.append('Malformed Unicode escape repaired; corrupted fields require source validation.')
+        text = text[:marker.end()] + repaired
     # Avoid passing the same long array to Lead and Writer.
     start = marker.end() + len(text[marker.end():]) - len(text[marker.end():].lstrip())
     report = (text[:marker.start()] + text[start+end:]).strip()
@@ -200,8 +222,9 @@ def extract_event_records(text, calls):
     for item in raw[:50]:
         if not isinstance(item, dict) or item.get('event_type') not in ('cafe','popup','exhibition','other_in_person'):
             continue
-        url = item.get('article_url')
-        if not isinstance(url, str) or url not in articles:
+        url = _plain_event_url(item.get('article_url'))
+        if url not in articles:
+            notes.append('Candidate rejected: article URL not in fetched sources.')
             continue
         a, data = articles[url]
         # Source text is preserved by the scraper; do not accept an URL from a related article/listing.
@@ -213,6 +236,12 @@ def extract_event_records(text, calls):
         venue = str(item.get('venue') or '').strip()[:300]
         venue_quote = item.get('venue_evidence') or ''
         if not venue or not supported(venue_quote):
+            notes.append('Candidate rejected: venue evidence not found verbatim in fetched source.')
+            continue
+        if '\ufffd' in venue:
+            venue = str(venue_quote).strip()[:300]
+        if '\ufffd' in json.dumps({k:v for k,v in item.items() if k != 'venue'}, ensure_ascii=False):
+            notes.append('Candidate rejected: corrupted non-venue field.')
             continue
         title = str(item.get('title') or item.get('title_ja') or a.get('title_ja') or '').strip()[:250]
         if not title:
@@ -229,10 +258,12 @@ def extract_event_records(text, calls):
             if (low and ed < low) or (high and sd > high):
                 continue
         if not valid:
+            notes.append('Candidate retained without dates: event period not validated.')
             start = end = ''
         allowed = {l.get('url') for l in a.get('links') or [] if isinstance(l, dict) and isinstance(l.get('url'), str)}
         def link(v):
-            return v if isinstance(v, str) and v in allowed and urlsplit(v).scheme in ('http','https') else ''
+            v = _plain_event_url(v)
+            return v if v in allowed and urlsplit(v).scheme in ('http','https') else ''
         excluded = []
         closure = item.get('closure_evidence') or ''
         if valid and supported(closure):
